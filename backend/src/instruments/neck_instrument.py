@@ -3,6 +3,8 @@ This module contains the NeckInstrument class,
 which represents a neck instrument and its properties.
 """
 
+from itertools import pairwise
+
 from backend.src.positions.neck_position import NeckPosition
 from backend.src.utils.constants import MAX_FINGERS
 from backend.src.utils.note2num import note2num
@@ -213,7 +215,11 @@ class NeckInstrument(Instrument):
             the sum of the distances between the fingers strings minus 1,
                 multiplied by a dificulty factor
             the hand placement (the lower the better)
-            the number of in between strings not played if > 1
+            the skipped strings penalty: for positions of 4 placements or more, the played
+                strings are sorted and each run of consecutive unplayed strings between two
+                played strings counts as one gap, costing self.in_between_strings_cost.
+                Open strings count as played. The result doesn't depend on the order in
+                which the placements are stored.
 
         Args:
             position (NeckPosition): the position to evaluate
@@ -230,12 +236,12 @@ class NeckInstrument(Instrument):
         cost = 0.0
 
         # Compute the cost of the in between strings not played
-        # = number of gaps * self.in_between_strings_cost
+        # = number of gaps * self.in_between_strings_cost, where a gap is a run of
+        # consecutive unplayed strings between two played strings (sorted, order-free)
         gaps = 0
         if len(position_1) > 3:
-            for i in range(1, len(position_1) - 1):
-                if position_1.strings[i] != position_1.strings[i + 1] + 1:
-                    gaps += 1
+            played_strings = sorted(set(position_1.strings))
+            gaps = sum(1 for lower, upper in pairwise(played_strings) if upper - lower > 1)
         cost += gaps * self.in_between_strings_cost
         if gaps > 0 and display:
             print(f"Gaps: {gaps}, penalty: {gaps * self.in_between_strings_cost}")
