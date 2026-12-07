@@ -9,7 +9,7 @@ import pretty_midi
 import pytest
 from pytest import mark, raises
 
-from backend.src.api.midi2optimal_positions import midi2optimal_positions
+from backend.src.api.midi2optimal_positions import midi2arrangement, midi2optimal_positions
 from backend.src.instruments.neck_instrument import (
     Banjo,
     Bass,
@@ -293,3 +293,18 @@ def test_neck_arrangement_result_is_immutable() -> None:
         result.positions = []  # type: ignore[misc]
     with raises(AttributeError):
         result.adjustments = []  # type: ignore[misc]
+
+
+def test_midi2arrangement_exposes_the_adjustments() -> None:
+    """sample1 / Guitar adjustments are those of the reduction; sample4 / Guitar has none."""
+    expected = reduce_to_playable(MusicPiece.from_midi(SAMPLE1, fs=20), Guitar())[1]
+    assert expected
+    assert midi2arrangement(SAMPLE1, Guitar(), midi_frame_rate=20).adjustments == expected
+    assert not midi2arrangement(SAMPLE4, Guitar(), midi_frame_rate=20).adjustments
+
+
+@mark.parametrize("sample", [SAMPLE4, SAMPLE1], ids=lambda path: path.stem)
+def test_midi2arrangement_positions_match_midi2optimal_positions(sample: Path) -> None:
+    """midi2arrangement and midi2optimal_positions give the same fingering."""
+    arrangement = midi2arrangement(sample, Guitar())
+    assert _fingering(arrangement.positions) == _fingering(midi2optimal_positions(sample, Guitar()))

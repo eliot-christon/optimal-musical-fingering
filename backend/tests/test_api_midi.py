@@ -15,6 +15,12 @@ from fastapi.testclient import TestClient
 
 from backend.src.api.midi2optimal_positions import midi2optimal_positions
 from backend.src.instruments.neck_instrument import Guitar
+from backend.src.music_piece.arrangement.playable_reduction import (
+    ChordAdjustment,
+    reduce_to_playable,
+)
+from backend.src.music_piece.music_piece import MusicPiece
+from backend.src.utils.num2note import num2note
 
 MIDI_SAMPLES_DIR = Path(__file__).parents[1] / "assets" / "midi_files"
 PLAYABLE_SAMPLE = MIDI_SAMPLES_DIR / "test_sample4.mid"
@@ -223,3 +229,118 @@ def test_midi_positions_missing_field(client: TestClient) -> None:
     """A body without instrument_name is rejected with 422."""
     response = client.post("/midi2optimalPositions", json={"midi_file_name": PLAYABLE_SAMPLE.name})
     assert response.status_code == 422
+
+
+# Adjustment report
+
+FOLD_AND_DROP_CHORD = (37, 44, 51, 56, 63)
+FOLD_AND_DROP_EXPECTED = {
+    "original": ["C#2", "G#2", "D#3", "G#3", "D#4"],
+    "played": ["C#3", "D#3", "G#3", "D#4"],
+    "folded": [{"from": "C#2", "to": "C#3"}],
+    "dropped": ["G#2"],
+}
+SINGLE_FOLD_EXPECTED = {
+    "original": ["F#1"],
+    "played": ["F#2"],
+    "folded": [{"from": "F#1", "to": "F#2"}],
+    "dropped": [],
+}
+BASE_KEYS = {"strings", "frets", "fingers", "id"}
+
+
+def _write_chord_midi(path: Path, pitches: tuple[int, ...]) -> Path:
+    """Writes a one-instrument MIDI file whose notes all sound from 0.0 to 1.0 s."""
+    midi = pretty_midi.PrettyMIDI()
+    instrument = pretty_midi.Instrument(program=0)
+    for pitch in pitches:
+        instrument.notes.append(pretty_midi.Note(velocity=100, pitch=pitch, start=0.0, end=1.0))
+    midi.instruments.append(instrument)
+    midi.write(str(path))
+    return path
+
+
+def _post_positions(client: TestClient, file_name: str, **extra: int) -> dict:
+    """Posts to /midi2optimalPositions with Guitar, asserts a 200 and returns the body."""
+    response = client.post(
+        "/midi2optimalPositions",
+        json={"midi_file_name": file_name, "instrument_name": "Guitar", **extra},
+    )
+    assert response.status_code == 200
+    return response.json()
+
+
+def _adjustment_to_json(adjustment: ChordAdjustment) -> dict:
+    """The domain adjustment expressed with note names, as the endpoint must report it."""
+    return {
+        "original": [num2note(n) for n in adjustment.original],
+        "played": [num2note(n) for n in adjustment.played],
+        "folded": [{"from": num2note(a), "to": num2note(b)} for a, b in adjustment.folded],
+        "dropped": [num2note(n) for n in adjustment.dropped],
+    }
+
+
+def _domain_adjustments(frame_rate: int) -> list[ChordAdjustment]:
+    piece = MusicPiece.from_midi(FORMERLY_UNPLAYABLE_SAMPLE, fs=frame_rate)
+    return reduce_to_playable(piece, Guitar())[1]
+
+
+@pytest.mark.parametrize(
+    ("pitches", "expected"),
+    [(FOLD_AND_DROP_CHORD, FOLD_AND_DROP_EXPECTED), ((30,), SINGLE_FOLD_EXPECTED)],
+    ids=["fold_and_drop", "single_folded_note"],
+)
+def test_midi_positions_reports_adjustment_of_single_chord(
+    client: TestClient,
+    upload_dir: Path,
+    pitches: tuple[int, ...],
+    expected: dict,
+) -> None:
+    """A single changed chord gets an adjustment with note names."""
+    _write_chord_midi(upload_dir / "chord.mid", pitches)
+    body = _post_positions(client, "chord.mid")
+    assert list(body) == ["0"]
+    assert set(body["0"]) >= BASE_KEYS
+    assert body["0"]["adjustment"] == expected
+
+
+def test_midi_positions_playable_piece_has_no_adjustment(
+    client: TestClient, upload_dir: Path
+) -> None:
+    """sample4 / Guitar needs no reduction: no position carries an adjustment."""
+    _install_sample(upload_dir, PLAYABLE_SAMPLE)
+    body = _post_positions(client, PLAYABLE_SAMPLE.name)
+    assert body
+    assert all("adjustment" not in value for value in body.values())
+
+
+@pytest.mark.parametrize("frame_rate", [20, 10])
+def test_midi_positions_adjustment_matches_domain(
+    client: TestClient, upload_dir: Path, frame_rate: int
+) -> None:
+    """Adjusted indices and contents equal the domain adjustments (frame rate forwarded)."""
+    _install_sample(upload_dir, FORMERLY_UNPLAYABLE_SAMPLE)
+    expected = _domain_adjustments(frame_rate)
+    assert expected
+
+    body = _post_positions(client, FORMERLY_UNPLAYABLE_SAMPLE.name, midi_frame_rate=frame_rate)
+
+    assert list(body) == [str(i) for i in range(len(body))]
+    assert {int(k) for k, v in body.items() if "adjustment" in v} == {a.index for a in expected}
+    for adjustment in expected:
+        assert body[str(adjustment.index)]["adjustment"] == _adjustment_to_json(adjustment)
+
+
+def test_midi_positions_changed_piece_keeps_existing_fields(
+    client: TestClient, upload_dir: Path
+) -> None:
+    """Without the adjustment key, each position equals the domain position's to_json()."""
+    _install_sample(upload_dir, FORMERLY_UNPLAYABLE_SAMPLE)
+    expected = midi2optimal_positions(FORMERLY_UNPLAYABLE_SAMPLE, Guitar(), midi_frame_rate=20)
+
+    body = _post_positions(client, FORMERLY_UNPLAYABLE_SAMPLE.name)
+
+    assert len(body) == len(expected)
+    for index, position in enumerate(expected):
+        value = {k: v for k, v in body[str(index)].items() if k != "adjustment"}
+        assert value == json.loads(json.dumps(position.to_json()))
