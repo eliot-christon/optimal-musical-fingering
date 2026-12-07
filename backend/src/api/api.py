@@ -111,25 +111,83 @@ def read_root() -> HTMLResponse:
     return HTMLResponse(content="<h1>index.html not found</h1>")
 
 
-ALLOWED_EXTENSIONS = {".mid"}
+ALLOWED_EXTENSIONS = (".mid", ".midi")
+# Characters that could make a name leave the upload folder (path separators on any OS,
+# the Windows drive and stream separator) or that Windows refuses in a file name.
+# Control characters (code points below 32, NUL included) are rejected too.
+FORBIDDEN_NAME_CHARACTERS = frozenset('/\\:<>"|?*')
+MAX_FILE_NAME_BYTES = 255  # common limit of Windows and Linux file systems
+# Windows device names: "NUL.mid" or "CON .mid" may address the device, not a file
+WINDOWS_RESERVED_NAMES = frozenset(
+    {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+    | {f"{device}{number}" for device in ("COM", "LPT") for number in range(1, 10)}
+)
+MAX_UPLOAD_SIZE_BYTES = 5 * 1024 * 1024  # inclusive cap, far above any realistic .mid file
 MIDI_FILE_UPLOAD_FOLDER = Path(__file__).parents[3] / ".uploads" / "midi"
 MIDI_FILE_UPLOAD_FOLDER.mkdir(parents=True, exist_ok=True)
 
 
-def allowed_file(filename: str) -> bool:
-    """Check if the file has an allowed extension."""
-    return any(filename.endswith(ext) for ext in ALLOWED_EXTENSIONS)
+def resolve_midi_path(file_name: str) -> Path:
+    """Validate a client-supplied MIDI file name and return its path in the upload folder.
+
+    The name must be a single plain file name with a `.mid` or `.midi` extension (any case),
+    valid on Windows. The check does not depend on the host OS: slashes, backslashes, drive
+    letters and Windows device names are always rejected.
+
+    Raises:
+        HTTPException: 400 if the name is empty, too long, contains a path component or a
+            forbidden character, is a Windows device name, or has a wrong extension.
+    """
+    if not file_name:
+        raise HTTPException(status_code=400, detail="No filename provided")
+    if len(file_name.encode("utf-8")) > MAX_FILE_NAME_BYTES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid file name: longer than {MAX_FILE_NAME_BYTES} bytes",
+        )
+    if any(
+        char in FORBIDDEN_NAME_CHARACTERS or ord(char) < 32 for char in file_name
+    ) or file_name in {".", ".."}:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid file name {file_name!r}: expected a plain file name, "
+            'without path or any of the characters / \\ : < > " | ? *',
+        )
+    if file_name.split(".")[0].rstrip(" ").upper() in WINDOWS_RESERVED_NAMES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid file name '{file_name}': reserved device name on Windows",
+        )
+    extension = next((ext for ext in ALLOWED_EXTENSIONS if file_name.lower().endswith(ext)), "")
+    if not extension or len(file_name) == len(extension):
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid file name '{file_name}': expected a .mid or .midi file",
+        )
+
+    # Defence in depth: whatever the checks above missed, never leave the upload folder
+    upload_folder = MIDI_FILE_UPLOAD_FOLDER.resolve()
+    path = (upload_folder / file_name).resolve()
+    if not path.is_relative_to(upload_folder) or path.parent != upload_folder:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Invalid file name '{file_name}': outside the upload folder",
+        )
+    return path
 
 
 @app.post("/upload")
 async def upload_file(file: Annotated[UploadFile, File()]) -> dict:
-    """Upload a MIDI file to the server."""
-    if not file.filename:
-        raise HTTPException(status_code=400, detail="No filename provided")
-    if not allowed_file(file.filename):
-        raise HTTPException(status_code=400, detail="Invalid file extension")
-    with Path.open(MIDI_FILE_UPLOAD_FOLDER / file.filename, "wb") as f:  # pylint: disable=unspecified-encoding
-        f.write(await file.read())
+    """Upload a MIDI file to the server, under exactly the name it was sent with."""
+    path = resolve_midi_path(file.filename or "")
+    content = await file.read(MAX_UPLOAD_SIZE_BYTES + 1)
+    if len(content) > MAX_UPLOAD_SIZE_BYTES:
+        raise HTTPException(
+            status_code=413,
+            detail=f"File '{file.filename}' is larger than "
+            f"{MAX_UPLOAD_SIZE_BYTES // (1024 * 1024)} MB",
+        )
+    path.write_bytes(content)
     return {"info": f"file '{file.filename}' saved"}
 
 
@@ -138,8 +196,8 @@ def midi2optimal_positions_api(user_input: MidiOptimalPositionsInput) -> dict:
     """
     This function takes a MIDI file name and an instrument, and returns the optimal positions.
     """
-    midi_file_path = MIDI_FILE_UPLOAD_FOLDER / user_input.midi_file_name
-    if not midi_file_path.exists():
+    midi_file_path = resolve_midi_path(user_input.midi_file_name)
+    if not midi_file_path.is_file():
         raise HTTPException(
             status_code=404, detail=f"MIDI file '{user_input.midi_file_name}' not found"
         )
