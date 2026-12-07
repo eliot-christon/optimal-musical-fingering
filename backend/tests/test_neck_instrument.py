@@ -7,7 +7,15 @@ from collections.abc import Callable
 
 import pytest
 
-from backend.src.instruments.neck_instrument import Banjo, Guitar, NeckInstrument
+from backend.src.instruments.neck_instrument import (
+    Banjo,
+    Bass,
+    Guitar,
+    Guitarlele,
+    Mandolin,
+    NeckInstrument,
+    Ukulele,
+)
 from backend.src.positions.neck_position import NeckPosition
 
 
@@ -255,3 +263,60 @@ def test_gap_contribution_under_four_placements_is_zero(
 ) -> None:
     """A 3-placement shape on strings 6,4,3 gets no gap penalty (Q2 threshold)."""
     assert gap_contribution(reorder(three_notes_skips_5)) == pytest.approx(0)
+
+
+# Samples for the all-open shapes (epic position-cost-order, T02).
+open_g_b_e = NeckPosition.from_strings_frets(fingers=[0, 0, 0], strings=[3, 2, 1], frets=[0, 0, 0])
+single_open_string = NeckPosition.from_strings_frets(fingers=[0], strings=[1], frets=[0])
+
+# Transition costs measured before T02, which must not change.
+OPEN_G_B_E_TO_OPEN_C_COST = 8.0
+OPEN_C_TO_OPEN_G_B_E_COST = 2.0
+OPEN_G_B_E_TO_ITSELF_COST = 2.0
+
+
+def test_position_cost_all_open_three_strings_is_zero() -> None:
+    """An all-open G-B-E shape on Guitar costs 0, not -1."""
+    assert guitar.position_cost(open_g_b_e) == pytest.approx(0.0)
+
+
+def test_position_cost_single_open_string_is_zero() -> None:
+    """A single open string on Guitar costs 0, not -1."""
+    assert guitar.position_cost(single_open_string) == pytest.approx(0.0)
+
+
+@pytest.mark.parametrize(
+    "instrument_class",
+    [Guitar, Ukulele, Banjo, Bass, Mandolin, Guitarlele],
+)
+def test_position_cost_single_open_string_never_negative(
+    instrument_class: type[NeckInstrument],
+) -> None:
+    """Every single open string costs at least 0 on every instrument profile."""
+    instrument = instrument_class()
+    assert len(instrument.open_strings) > 0
+    for string in range(1, len(instrument.open_strings) + 1):
+        shape = NeckPosition.from_strings_frets(fingers=[0], strings=[string], frets=[0])
+        assert instrument.is_valid_position(shape), f"string {string} is not valid"
+        assert instrument.position_cost(shape) >= 0, f"string {string}"
+
+
+def test_position_cost_fretted_shapes_keep_their_cost() -> None:
+    """Open C stays at 9.0 and the sorted fret-V barre at 21.5 (post-T01 values)."""
+    assert guitar.position_cost(open_c_string_order) == pytest.approx(OPEN_C_COST)
+    assert guitar.position_cost(barre_v_fret_order.sort_by_string()) == pytest.approx(BARRE_V_COST)
+
+
+@pytest.mark.parametrize(
+    ("from_shape", "to_shape", "expected_cost"),
+    [
+        pytest.param(open_g_b_e, open_c_string_order, OPEN_G_B_E_TO_OPEN_C_COST, id="gbe_to_c"),
+        pytest.param(open_c_string_order, open_g_b_e, OPEN_C_TO_OPEN_G_B_E_COST, id="c_to_gbe"),
+        pytest.param(open_g_b_e, open_g_b_e, OPEN_G_B_E_TO_ITSELF_COST, id="gbe_to_gbe"),
+    ],
+)
+def test_transition_cost_with_all_open_shapes_unchanged(
+    from_shape: NeckPosition, to_shape: NeckPosition, expected_cost: float
+) -> None:
+    """Transitions involving an all-open shape keep their pre-T02 cost."""
+    assert guitar.transition_cost(from_shape, to_shape) == pytest.approx(expected_cost)

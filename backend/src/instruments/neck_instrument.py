@@ -214,7 +214,7 @@ class NeckInstrument(Instrument):
             if the position is not valid: self.invalid_position_cost_penalty
             the sum of the distances between the fingers strings minus 1,
                 multiplied by a dificulty factor
-            the hand placement (the lower the better)
+            the hand placement (the lower the better), 0 when no finger is fretted
             the skipped strings penalty: for positions of 4 placements or more, the played
                 strings are sorted and each run of consecutive unplayed strings between two
                 played strings counts as one gap, costing self.in_between_strings_cost.
@@ -269,9 +269,12 @@ cost = {self.string_gap_dificulty_factor[finger_pair] * gap}"
                         if display:
                             print(f"No dificulty factor for fingers {finger_i} and {finger_j}")
                         return self.invalid_position_cost_penalty
-        cost += self.hand_placements(position_1)
+        # hand_placements returns -1 when no finger is fretted: that shape needs no hand
+        # placement, so it contributes 0 (a negative cost would break Dijkstra's assumption)
+        hand_placement_cost = max(self.hand_placements(position_1), 0)
+        cost += hand_placement_cost
         if display:
-            print(f"Hand placement cost: {self.hand_placements(position_1)}")
+            print(f"Hand placement cost: {hand_placement_cost}")
 
         return cost
 
