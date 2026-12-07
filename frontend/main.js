@@ -20,6 +20,7 @@ const midiUploadForm = document.getElementById('uploadForm')
 const uploadStatus = document.getElementById('uploadStatus')
 const optimalPositionsText = document.getElementById('optimalPositions')
 const getOptimalPositionsButton = document.getElementById('getOptimalPositions')
+const adjustmentSummary = document.getElementById('adjustmentSummary')
 const nightModeToggle = document.getElementById('nightModeToggle')
 
 // Clear all
@@ -36,6 +37,6 @@ setupPositionHandlers(
   difficultyValue
 )
 setupMidiUpload(midiUploadForm, uploadStatus)
-setupOptimalPositions(getOptimalPositionsButton, optimalPositionsText, instrumentSelect2)
+setupOptimalPositions(getOptimalPositionsButton, optimalPositionsText, instrumentSelect2, adjustmentSummary)
 setupNightMode(nightModeToggle)
 setupMenuDropdown()
