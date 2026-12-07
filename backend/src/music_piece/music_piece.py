@@ -31,6 +31,10 @@ class MusicPiece:
     def from_roll(cls, roll: PianoRoll, title: str = "") -> "MusicPiece":
         """Creates a MusicPiece object from a piano roll.
 
+        One timed chord per articulated chord. A new chord starts when the set of sounding
+        notes changes, or when one of them is struck again (if the roll knows its onsets).
+        A silent frame ends the current chord. A roll without notes gives an empty piece.
+
         Args:
             roll (PianoRoll): The piano roll representation.
             title (str): The title of the music piece.
@@ -39,31 +43,28 @@ class MusicPiece:
             MusicPiece: An instance of MusicPiece created from the piano roll.
         """
         music_piece = cls(title=title)
+        frame_duration = 1 / roll.frame_rate
+        onset_frames = roll.transposed_onsets
 
-        # Create timed chords from the piano roll
-        previous_timed_chord = TimedChord(chord=(), start_time=0, duration=0)
-
+        current: TimedChord | None = None
         for index, column in enumerate(roll.transposed_roll):
-            current_chord = tuple(pitch for pitch, is_on in enumerate(column) if is_on)
-            if not current_chord:
-                continue
-            current_timed_chord = TimedChord(
-                chord=current_chord,
-                start_time=index / roll.frame_rate,
-                duration=1 / roll.frame_rate,
+            chord = tuple(pitch for pitch, is_on in enumerate(column) if is_on)
+            struck_again = onset_frames is not None and any(
+                onset_frames[index][pitch] for pitch in chord
             )
-            if previous_timed_chord.chord == current_timed_chord.chord:
-                # if chords are the same, extend the duration of the previous chord
-                current_timed_chord = previous_timed_chord
-                current_timed_chord.duration += 1 / roll.frame_rate
-            elif previous_timed_chord.is_not_empty():
-                # if chords are different and a previous chord exists, add it to the music piece
-                music_piece.add_timed_chord(previous_timed_chord)
-            previous_timed_chord = current_timed_chord
+            if current is not None and chord == current.chord and not struck_again:
+                current.duration += frame_duration
+                continue
+            if current is not None:
+                music_piece.add_timed_chord(current)
+            current = (
+                TimedChord(chord=chord, start_time=index * frame_duration, duration=frame_duration)
+                if chord
+                else None
+            )
 
-        # Add the last timed chord if it exists at the last index
-        if current_timed_chord.is_not_empty():
-            music_piece.add_timed_chord(current_timed_chord)
+        if current is not None:
+            music_piece.add_timed_chord(current)
 
         return music_piece
 
