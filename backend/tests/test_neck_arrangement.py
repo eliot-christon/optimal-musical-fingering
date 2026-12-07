@@ -2,15 +2,42 @@
 This is the test suite for the neck arrangement functionality.
 """
 
+import hashlib
 from pathlib import Path
 
-from pytest import raises
+import pretty_midi
+from pytest import mark, raises
 
+from backend.src.api.midi2optimal_positions import midi2optimal_positions
 from backend.src.instruments.neck_instrument import Guitar, Mandolin
 from backend.src.music_piece.arrangement.neck_arrangement import neck_arrangement
 from backend.src.music_piece.music_piece import MusicPiece
 from backend.src.music_piece.timed_chord import TimedChord
 from backend.src.positions.neck_position import NeckPosition
+
+MIDI_SAMPLES_DIR = Path(__file__).parents[1] / "assets" / "midi_files"
+SAMPLE1 = MIDI_SAMPLES_DIR / "test_sample1.mid"
+SAMPLE4 = MIDI_SAMPLES_DIR / "test_sample4.mid"
+
+# Fingering of sample4 on Guitar captured before the single entry point refactor, as
+# (strings, frets, fingers) per position: count, sha256 of repr(list of tuples), first/last 3.
+SAMPLE4_GUITAR_COUNT = 106
+SAMPLE4_GUITAR_SHA256 = "3fe55015ac882178547da1b49de5118af6f06bf9b9adacf80a10ccbec340bb0b"
+SAMPLE4_GUITAR_FIRST_3 = [
+    ([5], [4], [1]),
+    ([2, 5], [0, 4], [0, 1]),
+    ([5, 2], [4, 4], [1, 1]),
+]
+SAMPLE4_GUITAR_LAST_3 = [
+    ([6, 3], [0, 4], [0, 4]),
+    ([1], [0], [0]),
+    ([1], [12], [4]),
+]
+
+
+def _fingering(positions: list[NeckPosition]) -> list[tuple[list, list, list]]:
+    """Reduces positions to comparable (strings, frets, fingers) tuples."""
+    return [(list(p.strings), list(p.frets), list(p.fingers)) for p in positions]
 
 
 def test_neck_arrangement_basic() -> None:
@@ -66,3 +93,44 @@ def test_neck_arrangement_mandolin_with_g3() -> None:
     for pos in positions:
         assert isinstance(pos, NeckPosition)
         assert instrument.is_valid_position(pos)
+
+
+def test_midi2optimal_positions_parity_with_neck_arrangement() -> None:
+    """Both entry points give the same fingering on sample4 / Guitar."""
+    from_midi = midi2optimal_positions(SAMPLE4, Guitar())
+    from_piece = neck_arrangement(MusicPiece.from_midi(SAMPLE4), Guitar())
+    assert len(from_midi) == len(from_piece)
+    assert _fingering(from_midi) == _fingering(from_piece)
+
+
+def test_midi2optimal_positions_sample4_guitar_pinned() -> None:
+    """The sample4 / Guitar fingering is unchanged compared with the pre-refactor output."""
+    fingering = _fingering(midi2optimal_positions(SAMPLE4, Guitar()))
+    assert len(fingering) == SAMPLE4_GUITAR_COUNT
+    assert fingering[:3] == SAMPLE4_GUITAR_FIRST_3
+    assert fingering[-3:] == SAMPLE4_GUITAR_LAST_3
+    assert hashlib.sha256(repr(fingering).encode()).hexdigest() == SAMPLE4_GUITAR_SHA256
+
+
+def test_neck_arrangement_empty_piece_raises_value_error() -> None:
+    """An empty piece is a ValueError saying there are no notes, not an IndexError."""
+    with raises(ValueError, match="(?i)no notes"):
+        neck_arrangement(music_piece=MusicPiece(), instrument=Guitar())
+
+
+def test_midi2optimal_positions_no_notes_file(tmp_path: Path) -> None:
+    """A MIDI file without any note is a ValueError."""
+    path = tmp_path / "empty.mid"
+    pretty_midi.PrettyMIDI().write(str(path))
+    with raises(ValueError, match="(?i)no notes"):
+        midi2optimal_positions(path, Guitar())
+
+
+@mark.parametrize("entry_point", ["midi2optimal_positions", "neck_arrangement"])
+def test_unplayable_sample1_raises_value_error(entry_point: str) -> None:
+    """sample1 has unplayable chords on Guitar: both entry points raise ValueError (until T05)."""
+    with raises(ValueError):
+        if entry_point == "midi2optimal_positions":
+            midi2optimal_positions(SAMPLE1, Guitar())
+        else:
+            neck_arrangement(MusicPiece.from_midi(SAMPLE1), Guitar())

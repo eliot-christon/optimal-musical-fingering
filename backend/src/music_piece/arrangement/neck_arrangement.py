@@ -16,19 +16,27 @@ def neck_arrangement(music_piece: MusicPiece, instrument: NeckInstrument) -> lis
     Taking into account:
         - position cost
         - transition cost
+
+    This is the single entry point that builds the position graph, runs Dijkstra and
+    decodes the chosen positions.
+
+    Raises:
+        ValueError: if the piece has no notes, if a chord has no valid position, or if no
+            path joins the first chord to the last.
     """
+    if not music_piece.timed_chords:
+        msg = "The piece has no notes to arrange"
+        raise ValueError(msg)
+
     position_graph = build_position_graph(music_piece, instrument)
     graph = position_graph.graph
     errors = position_graph.error_messages
     start_node_id = position_graph.start_node_id
     terminal_node_id = position_graph.terminal_node_id
 
-    if len(graph.nodes) == 0:
-        msg = "No valid positions found for the entire piece."
-        raise ValueError(msg)
     if errors:
         raise ValueError(
-            "Errors found during neck arrangement:\n" + "\n\t".join(errors.split("\n"))
+            "Errors found during neck arrangement:\n\t" + "\n\t".join(errors.split("\n"))
         )
 
     result = dijkstra(graph, start_node_id)
