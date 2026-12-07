@@ -2,7 +2,7 @@
 Characterisation tests for the MIDI endpoints (/upload and /midi2optimalPositions).
 
 They pin the current behaviour, errors included, against an isolated upload folder.
-Tests marked current_error_contract are expected to change in epic api-error-handling.
+Name confinement and the size cap are covered in test_api_upload.py.
 """
 
 import json
@@ -56,21 +56,14 @@ def test_upload_overwrites_same_name(client: TestClient, upload_dir: Path) -> No
     assert (upload_dir / "song.mid").read_bytes() == b"content B"
 
 
-@pytest.mark.current_error_contract
 def test_upload_wrong_extension(client: TestClient, upload_dir: Path) -> None:
-    """Pins current behaviour expected to change in epic api-error-handling."""
+    """A non-MIDI extension is a 400 with a detail message and nothing is saved.
+
+    Name validation in depth (case-insensitivity, traversal) is in test_api_upload.py.
+    """
     response = client.post("/upload", files={"file": ("song.txt", b"data", "text/plain")})
     assert response.status_code == 400
-    assert response.json() == {"detail": "Invalid file extension"}
-    assert not list(upload_dir.iterdir())
-
-
-@pytest.mark.current_error_contract
-def test_upload_extension_is_case_sensitive(client: TestClient, upload_dir: Path) -> None:
-    """Pins current behaviour expected to change in epic api-error-handling."""
-    response = client.post("/upload", files={"file": ("song.MID", b"data", "audio/midi")})
-    assert response.status_code == 400
-    assert response.json() == {"detail": "Invalid file extension"}
+    assert response.json()["detail"].strip()
     assert not list(upload_dir.iterdir())
 
 
