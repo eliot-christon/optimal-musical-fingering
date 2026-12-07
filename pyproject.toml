@@ -18,7 +18,6 @@ dependencies = [
   "pretty-midi>=0.2.10",
   "pydantic==2.11.7",
   "python-multipart>=0.0.20",
-  "requests==2.32.4",
   "setuptools>=80.9",
   "uvicorn==0.35",
 ]
@@ -32,8 +31,7 @@ dev = [
   "pylint>=3.3.7",
   "pytest>=8.4.1",
   "pytest-cov>=6.2.1",
-  "ruff==0.12.2",                    # keep in sync with the ruff-pre-commit rev in .pre-commit-config.yaml
-  "types-requests>=2.32.4.20250611",
+  "ruff==0.12.2",      # keep in sync with the ruff-pre-commit rev in .pre-commit-config.yaml
 ]
 
 [tool.ruff]
