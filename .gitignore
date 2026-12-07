@@ -2,7 +2,6 @@
 *.pyc
 *.npy
 *venv
-uv.lock
 node_modules
 .uploads*
 .claude/
