@@ -18,6 +18,7 @@ export function setupInstrumentSelect(
       difficultyValue.textContent = '0'
     } catch (error) {
       console.error('Loading instrument details failed:', error)
+      alert(error.message)
     }
   })
 }

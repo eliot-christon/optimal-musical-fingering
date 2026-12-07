@@ -18,7 +18,7 @@ export function setupOptimalPositions(getOptimalPositionsButton, optimalPosition
       }
     } catch (error) {
       console.error('Loading optimal positions failed:', error)
-      alert('Failed to get optimal positions. Please try again.')
+      alert(error.message)
     }
   })
 }
