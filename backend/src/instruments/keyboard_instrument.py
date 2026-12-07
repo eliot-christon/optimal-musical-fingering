@@ -118,10 +118,7 @@ distance = {distance}, ok distance = {ok_distance}, cost = {add}"
         if (
             len(position) <= self.hands_separation
             and (max(position.placements) - min(position.placements)) < self.hand_amplitude
-        ) and (
-            min(position.fingers) < self.hands_separation
-            and max(position.fingers) >= self.hands_separation
-        ):
+        ) and min(position.fingers) < self.hands_separation <= max(position.fingers):
             cost += self.two_hands_penalty_factor
             if display:
                 print(
@@ -207,14 +204,8 @@ hand amplitude: {self.hand_amplitude}"
         # (near notes are notes with a distance less than self.hand_amplitude)
         # first check if different hands used, only right to only left or only left to only right
         if (
-            (
-                max(position_1.fingers) < self.hands_separation
-                and min(position_2.fingers) >= self.hands_separation
-            )
-            or (
-                max(position_2.fingers) < self.hands_separation
-                and min(position_1.fingers) >= self.hands_separation
-            )
+            max(position_1.fingers) < self.hands_separation <= min(position_2.fingers)
+            or max(position_2.fingers) < self.hands_separation <= min(position_1.fingers)
         ) and abs(max(position_1.placements) - min(position_2.placements)) < self.hand_amplitude:
             cost += self.two_hands_penalty_factor
             if display:

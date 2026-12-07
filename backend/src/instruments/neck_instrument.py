@@ -467,17 +467,17 @@ if __name__ == "__main__":
     guitar = Guitar()
 
     pos1 = NeckPosition(finger_positions=[(300, 0), (103, 3), (201, 1)])
-    Fmaj7 = NeckPosition.from_strings_frets(
+    f_maj7 = NeckPosition.from_strings_frets(
         fingers=[1, 3, 2, 4], strings=[6, 4, 3, 2], frets=[1, 3, 2, 3]
     )
-    Amaj7 = NeckPosition.from_strings_frets(
+    a_maj7 = NeckPosition.from_strings_frets(
         fingers=[0, 1, 2, 3, 0], strings=[5, 4, 3, 2, 1], frets=[0, 2, 2, 2, 0]
     )
-    Dmin7 = NeckPosition.from_strings_frets(
+    d_min7 = NeckPosition.from_strings_frets(
         fingers=[0, 2, 3, 1], strings=[4, 3, 2, 1], frets=[0, 2, 3, 1]
     )
 
-    for position in [Fmaj7, Amaj7, Dmin7]:
+    for position in [f_maj7, a_maj7, d_min7]:
         print(position)
         print("Notes:", guitar.get_notes(position))
         print(guitar.position_cost(position))
