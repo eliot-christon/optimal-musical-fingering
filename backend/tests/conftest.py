@@ -14,15 +14,6 @@ from fastapi.testclient import TestClient
 from backend.src.api import api
 
 
-def pytest_configure(config: pytest.Config) -> None:
-    """Registers the custom markers used by the API tests."""
-    config.addinivalue_line(
-        "markers",
-        "current_error_contract: characterises the current error contract; "
-        "expected to change in epic api-error-handling",
-    )
-
-
 @pytest.fixture
 def client() -> Iterator[TestClient]:
     """A TestClient on the API app.
