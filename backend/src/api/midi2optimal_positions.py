@@ -23,6 +23,10 @@ def midi2optimal_positions(
 
     Returns:
         List[NeckPosition]: A list of optimal finger positions for the music piece.
+
+    Raises:
+        MidiFileError: if the file cannot be read as a MIDI file.
+        ValueError: if some notes of the piece cannot be played on the instrument.
     """
     music_piece = MusicPiece().from_midi(midi_file_path, fs=midi_frame_rate)
 

@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from backend.src.instruments.neck_instrument import (
     Banjo,
@@ -19,6 +19,7 @@ from backend.src.instruments.neck_instrument import (
     NeckInstrument,
     Ukulele,
 )
+from backend.src.music_piece.piano_roll import MidiFileError
 from backend.src.positions.neck_position import NeckPosition
 from backend.src.utils.note2num import note2num
 
@@ -36,6 +37,44 @@ INSTRUMENT_CLASSES: dict[str, type[NeckInstrument]] = {
 }
 
 
+def get_instrument(instrument_name: str) -> NeckInstrument:
+    """Build the instrument named `instrument_name`.
+
+    Raises:
+        HTTPException: 400 if the instrument name is unknown.
+    """
+    if instrument_name not in INSTRUMENT_CLASSES:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Unknown instrument '{instrument_name}'. "
+            f"Available instruments: {', '.join(INSTRUMENT_CLASSES)}",
+        )
+    return INSTRUMENT_CLASSES[instrument_name]()
+
+
+def parse_notes(notes: list[str]) -> list[int]:
+    """Convert note names to MIDI numbers.
+
+    Raises:
+        HTTPException: 400 if the list is empty or a note is malformed or out of range.
+    """
+    if not notes:
+        raise HTTPException(status_code=400, detail="The note list is empty")
+    try:
+        return [note2num(note) for note in notes]
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e)) from e
+
+
+def no_position_error(notes: list[str], instrument_name: str) -> HTTPException:
+    """Build the 422 error for valid notes that cannot be played on the instrument."""
+    return HTTPException(
+        status_code=422,
+        detail=f"No playable position found for notes {', '.join(notes)} "
+        f"on instrument '{instrument_name}'",
+    )
+
+
 class NoteInput(BaseModel):
     """This class represents the input for the getBestPosFromNotes API endpoint."""
 
@@ -48,7 +87,7 @@ class MidiOptimalPositionsInput(BaseModel):
 
     midi_file_name: str
     instrument_name: str
-    midi_frame_rate: int = 20
+    midi_frame_rate: int = Field(default=20, gt=0)
 
 
 app = FastAPI()
@@ -101,19 +140,20 @@ def midi2optimal_positions_api(user_input: MidiOptimalPositionsInput) -> dict:
     """
     midi_file_path = MIDI_FILE_UPLOAD_FOLDER / user_input.midi_file_name
     if not midi_file_path.exists():
-        raise HTTPException(status_code=400, detail="MIDI file not found")
+        raise HTTPException(
+            status_code=404, detail=f"MIDI file '{user_input.midi_file_name}' not found"
+        )
 
-    if user_input.instrument_name in INSTRUMENT_CLASSES:
-        instrument = INSTRUMENT_CLASSES[user_input.instrument_name]()
-    else:
-        raise HTTPException(status_code=400, detail="Instrument not found.")
+    instrument = get_instrument(user_input.instrument_name)
 
     try:
         optimal_positions = midi2optimal_positions(
             midi_file_path, instrument, midi_frame_rate=user_input.midi_frame_rate
         )
-    except ValueError as e:
+    except MidiFileError as e:
         raise HTTPException(status_code=400, detail=str(e)) from e
+    except ValueError as e:
+        raise HTTPException(status_code=422, detail=str(e)) from e
 
     return {num: pos.to_json() for num, pos in enumerate(optimal_positions)}
 
@@ -127,12 +167,7 @@ def get_instrument_details(instrument_name: str) -> dict:
     Returns:
         dict: instrument details
     """
-    instrument = NeckInstrument()
-    if instrument_name in INSTRUMENT_CLASSES:
-        instrument = INSTRUMENT_CLASSES[instrument_name]()
-    else:
-        return {"error": "Instrument not found."}
-    return instrument.detail()
+    return get_instrument(instrument_name).detail()
 
 
 @app.post("/getBestPosFromNotes")
@@ -147,17 +182,12 @@ def get_best_pos_from_notes_api(note_input: NoteInput) -> dict:
     Returns:
         NPosition: The position to play the notes on the instrument.
     """
-
-    if note_input.instrument in INSTRUMENT_CLASSES:
-        instrument = INSTRUMENT_CLASSES[note_input.instrument]()
-    else:
-        return {"error": "Instrument not found."}
-
-    notes_int = [note2num(note) for note in note_input.notes]
+    instrument = get_instrument(note_input.instrument)
+    notes_int = parse_notes(note_input.notes)
 
     position = get_best_pos_from_notes(notes_int, instrument)
     if not isinstance(position, NeckPosition):
-        return {"error": "No valid position found for the given notes."}
+        raise no_position_error(note_input.notes, note_input.instrument)
     return position.to_json()
 
 
@@ -171,18 +201,13 @@ def get_all_pos_from_notes_api(note_input: NoteInput) -> dict:
         instrument (str): The name of the instrument.
 
     Returns:
-        dict: A dictionary mapping positions to their costs, or -1 if no valid positions are found.
+        dict: A dictionary mapping positions to their costs.
     """
-
-    if note_input.instrument in INSTRUMENT_CLASSES:
-        instrument = INSTRUMENT_CLASSES[note_input.instrument]()
-    else:
-        return {"error": "Instrument not found."}
-
-    notes_int = [note2num(note) for note in note_input.notes]
+    instrument = get_instrument(note_input.instrument)
+    notes_int = parse_notes(note_input.notes)
 
     positions_costs = get_all_pos_from_notes(notes_int, instrument)
     if isinstance(positions_costs, int):
-        return {"error": "No valid positions found for the given notes."}
+        raise no_position_error(note_input.notes, note_input.instrument)
 
     return {num: (pos.to_json(), cost) for num, (pos, cost) in enumerate(positions_costs.items())}

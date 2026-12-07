@@ -40,7 +40,7 @@ def note2num(note: str) -> int:
 
     if num < MIN_MIDI_NOTE or num > MAX_MIDI_NOTE:
         raise ValueError(
-            f"The note {note} is not in the range of a midi note number (0-127), number is {num}"
+            f"The note {note!r} is not in the range of a midi note number (0-127), number is {num}"
         )
 
     return num
