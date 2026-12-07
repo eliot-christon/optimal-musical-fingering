@@ -10,7 +10,15 @@ import pytest
 from pytest import mark, raises
 
 from backend.src.api.midi2optimal_positions import midi2optimal_positions
-from backend.src.instruments.neck_instrument import Guitar, Mandolin, NeckInstrument
+from backend.src.instruments.neck_instrument import (
+    Banjo,
+    Bass,
+    Guitar,
+    Guitarlele,
+    Mandolin,
+    NeckInstrument,
+    Ukulele,
+)
 from backend.src.music_piece.arrangement.build_position_graph import (
     PositionGraph,
     build_position_graph,
@@ -23,6 +31,8 @@ from backend.src.positions.neck_position import NeckPosition
 MIDI_SAMPLES_DIR = Path(__file__).parents[1] / "assets" / "midi_files"
 SAMPLE1 = MIDI_SAMPLES_DIR / "test_sample1.mid"
 SAMPLE4 = MIDI_SAMPLES_DIR / "test_sample4.mid"
+SAMPLES = [MIDI_SAMPLES_DIR / f"test_sample{i}.mid" for i in range(1, 5)]
+INSTRUMENT_CLASSES = [Guitar, Ukulele, Banjo, Mandolin, Bass, Guitarlele]
 
 # Fingering of sample4 on Guitar captured before the single entry point refactor, as
 # (strings, frets, fingers) per position: count, sha256 of repr(list of tuples), first/last 3.
@@ -68,11 +78,14 @@ def test_neck_arrangement_basic() -> None:
 
 def test_neck_arrangement_from_midi() -> None:
     """Test neck arrangement functionality with a MIDI file."""
+    # Flipped by T05: sample1 on Guitar used to raise ValueError (unplayable chords).
     midi_file_path = Path("backend/assets/midi_files/test_sample1.mid")
     music_piece = MusicPiece.from_midi(midi_file_path)
     instrument = Guitar()
-    with raises(ValueError):
-        _ = neck_arrangement(music_piece=music_piece, instrument=instrument)
+    positions = neck_arrangement(music_piece=music_piece, instrument=instrument)
+    assert len(positions) == len(music_piece.timed_chords)
+    for position in positions:
+        assert instrument.is_valid_position(position)
 
 
 def test_neck_arrangement_from_midi_2() -> None:
@@ -159,10 +172,26 @@ def test_midi2optimal_positions_no_notes_file(tmp_path: Path) -> None:
 
 
 @mark.parametrize("entry_point", ["midi2optimal_positions", "neck_arrangement"])
-def test_unplayable_sample1_raises_value_error(entry_point: str) -> None:
-    """sample1 has unplayable chords on Guitar: both entry points raise ValueError (until T05)."""
-    with raises(ValueError):
-        if entry_point == "midi2optimal_positions":
-            midi2optimal_positions(SAMPLE1, Guitar())
-        else:
-            neck_arrangement(MusicPiece.from_midi(SAMPLE1), Guitar())
+def test_formerly_unplayable_sample1_succeeds(entry_point: str) -> None:
+    """sample1 on Guitar used to raise ValueError; since T05 both entry points succeed."""
+    instrument = Guitar()
+    if entry_point == "midi2optimal_positions":
+        positions = midi2optimal_positions(SAMPLE1, instrument)
+    else:
+        positions = neck_arrangement(MusicPiece.from_midi(SAMPLE1), instrument)
+    assert len(positions) > 0
+    assert all(instrument.is_valid_position(p) for p in positions)
+
+
+@mark.parametrize("instrument_class", INSTRUMENT_CLASSES)
+@mark.parametrize("sample", SAMPLES, ids=lambda path: path.stem)
+def test_every_sample_is_arranged_on_every_instrument(
+    sample: Path, instrument_class: type[NeckInstrument]
+) -> None:
+    """All 24 sample x instrument combinations succeed with one valid position per chord."""
+    piece = MusicPiece.from_midi(sample)
+    instrument = instrument_class()
+    positions = neck_arrangement(piece, instrument)
+    assert len(positions) == len(piece.timed_chords)
+    for position in positions:
+        assert instrument.is_valid_position(position)

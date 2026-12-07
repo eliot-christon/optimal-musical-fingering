@@ -12,7 +12,7 @@ validation failures (422) keep FastAPI's list-form detail.
 | valid notes, no playable position      | 422    |
 | MIDI file not found                    | 404    |
 | file not parsable as MIDI              | 400    |
-| MIDI notes unplayable (graph errors)   | 422    |
+| MIDI file with no notes                | 422    |
 | midi_frame_rate <= 0                   | 422    |
 """
 
@@ -20,13 +20,14 @@ import shutil
 from pathlib import Path
 from typing import Any
 
+import pretty_midi
 import pytest
 from fastapi.testclient import TestClient
 from httpx import Response
 
 MIDI_SAMPLES_DIR = Path(__file__).parents[1] / "assets" / "midi_files"
 PLAYABLE_SAMPLE = MIDI_SAMPLES_DIR / "test_sample4.mid"
-UNPLAYABLE_SAMPLE = MIDI_SAMPLES_DIR / "test_sample1.mid"
+FORMERLY_UNPLAYABLE_SAMPLE = MIDI_SAMPLES_DIR / "test_sample1.mid"
 
 NOTE_ENDPOINTS = ["/getBestPosFromNotes", "/getAllPosFromNotes"]
 CHORD_NOTES = ["C4", "E4", "G4"]
@@ -170,14 +171,22 @@ def test_midi_file_not_parsable(
     _assert_detail(response, 400)
 
 
-def test_midi_unplayable_piece(client: TestClient, upload_dir: Path) -> None:
-    """Position-graph errors (sample1 on Guitar) are a 422.
+def test_midi_formerly_unplayable_piece_is_reduced(client: TestClient, upload_dir: Path) -> None:
+    """sample1 on Guitar used to be a 422 (graph errors); since T05 it is reduced and gets 200."""
+    _install_sample(upload_dir, FORMERLY_UNPLAYABLE_SAMPLE)
+    response = client.post(
+        "/midi2optimalPositions", json=_midi_payload(FORMERLY_UNPLAYABLE_SAMPLE.name)
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert "error" not in body
+    assert len(body) > 0
 
-    Once robust-midi-import T05 lands, sample1 becomes playable and this case must expect
-    200; the 422 path is then covered by that epic's no-notes file case.
-    """
-    _install_sample(upload_dir, UNPLAYABLE_SAMPLE)
-    response = client.post("/midi2optimalPositions", json=_midi_payload(UNPLAYABLE_SAMPLE.name))
+
+def test_midi_no_notes_file_is_422(client: TestClient, upload_dir: Path) -> None:
+    """A valid MIDI file with no notes is still a 422 with a string detail."""
+    pretty_midi.PrettyMIDI().write(str(upload_dir / "silent.mid"))
+    response = client.post("/midi2optimalPositions", json=_midi_payload("silent.mid"))
     _assert_detail(response, 422)
 
 

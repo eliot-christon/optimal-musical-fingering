@@ -26,7 +26,8 @@ def midi2optimal_positions(
 
     Raises:
         MidiFileError: if the file cannot be read as a MIDI file.
-        ValueError: if the piece has no notes or cannot be played on the instrument.
+        ValueError: if the piece has no notes. Chords the instrument cannot play are
+            reduced to a playable version (see `neck_arrangement`), not rejected.
     """
     music_piece = MusicPiece.from_midi(midi_file_path, fs=midi_frame_rate)
     return neck_arrangement(music_piece, instrument)

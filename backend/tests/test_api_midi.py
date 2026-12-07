@@ -18,7 +18,7 @@ from backend.src.instruments.neck_instrument import Guitar
 
 MIDI_SAMPLES_DIR = Path(__file__).parents[1] / "assets" / "midi_files"
 PLAYABLE_SAMPLE = MIDI_SAMPLES_DIR / "test_sample4.mid"
-UNPLAYABLE_SAMPLE = MIDI_SAMPLES_DIR / "test_sample1.mid"
+FORMERLY_UNPLAYABLE_SAMPLE = MIDI_SAMPLES_DIR / "test_sample1.mid"
 REPO_UPLOAD_DIR = Path(__file__).parents[2] / ".uploads" / "midi"
 
 
@@ -141,15 +141,36 @@ def test_midi_positions_file_checked_before_instrument(client: TestClient) -> No
     assert "missing.mid" in response.json()["detail"]
 
 
-def test_midi_positions_unplayable_piece(client: TestClient, upload_dir: Path) -> None:
-    """Arrangement errors are a 422 naming the unplayable notes (200 once T05 lands)."""
-    _install_sample(upload_dir, UNPLAYABLE_SAMPLE)
+def test_midi_positions_formerly_unplayable_piece_is_reduced(
+    client: TestClient, upload_dir: Path
+) -> None:
+    """sample1 on Guitar used to be a 422; since T05 unplayable chords are reduced (200)."""
+    _install_sample(upload_dir, FORMERLY_UNPLAYABLE_SAMPLE)
     response = client.post(
         "/midi2optimalPositions",
-        json={"midi_file_name": UNPLAYABLE_SAMPLE.name, "instrument_name": "Guitar"},
+        json={"midi_file_name": FORMERLY_UNPLAYABLE_SAMPLE.name, "instrument_name": "Guitar"},
     )
-    assert response.status_code == 422
-    assert "No valid positions found for notes" in response.json()["detail"]
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body) > 0
+    assert list(body) == [str(i) for i in range(len(body))]
+    for value in body.values():
+        assert {"strings", "frets", "fingers", "id"} <= set(value)
+
+
+def test_midi_positions_sample1_on_ukulele(client: TestClient, upload_dir: Path) -> None:
+    """sample1 on Ukulele (many out-of-range notes) is a 200 with the usual success shape."""
+    _install_sample(upload_dir, FORMERLY_UNPLAYABLE_SAMPLE)
+    response = client.post(
+        "/midi2optimalPositions",
+        json={"midi_file_name": FORMERLY_UNPLAYABLE_SAMPLE.name, "instrument_name": "Ukulele"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body) > 0
+    assert list(body) == [str(i) for i in range(len(body))]
+    for value in body.values():
+        assert {"strings", "frets", "fingers", "id"} <= set(value)
 
 
 def test_midi_positions_success_shape(client: TestClient, upload_dir: Path) -> None:
