@@ -14,12 +14,6 @@ export function setupPositionHandlers(
       const { getAllPosFromNotes } = await import('../api.js')
       const { drawPosition } = await import('./drawPosition.js')
       const data = await getAllPosFromNotes(notes, instrument1)
-      if ('error' in data) {
-        alert(`${data.error}`)
-        window.positions = []
-        window.currentPositionIndex = 0
-        return
-      }
       const sortedPositions = Object.entries(data).sort((a, b) => a[1][1] - b[1][1])
       window.positions = sortedPositions
       window.currentPositionIndex = 0
@@ -29,7 +23,14 @@ export function setupPositionHandlers(
       changePositionButton.style.display = 'block'
       drawPosition(sortedPositions[0][1][0])
     } catch (error) {
-      console.error('Loading API call failed:', error)
+      console.error('Loading positions failed:', error)
+      window.positions = []
+      window.currentPositionIndex = 0
+      positionDifficulty.style.display = 'none'
+      changePositionButton.style.display = 'none'
+      // Do not leave the previous chord on the neck: it would look like the answer
+      document.querySelectorAll('.fretboard .note-position').forEach(el => el.remove())
+      alert(error.message)
     }
   })
 

@@ -14,8 +14,9 @@ export function setupMidiUpload(midiUploadForm, uploadStatus) {
       uploadStatus.textContent = response.info
       window.uploadedFileName = file.name
     } catch (error) {
-      uploadStatus.textContent = 'File upload failed.'
-      alert('MIDI file upload failed. Please try again.')
+      console.error('MIDI file upload failed:', error)
+      uploadStatus.textContent = `Upload failed: ${error.message}`
+      alert(error.message)
     }
   })
 }
