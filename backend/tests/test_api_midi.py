@@ -114,60 +114,52 @@ def test_midi_positions_default_frame_rate_is_20(client: TestClient, upload_dir:
     assert default.json() == explicit.json()
 
 
-@pytest.mark.current_error_contract
 @pytest.mark.usefixtures("upload_dir")
 def test_midi_positions_file_not_found(client: TestClient) -> None:
-    """Pins current behaviour expected to change in epic api-error-handling."""
+    """A file absent from the upload folder is a 404 naming the file."""
     response = client.post(
         "/midi2optimalPositions",
         json={"midi_file_name": "missing.mid", "instrument_name": "Guitar"},
     )
-    assert response.status_code == 400
-    assert response.json() == {"detail": "MIDI file not found"}
+    assert response.status_code == 404
+    assert "missing.mid" in response.json()["detail"]
 
 
-@pytest.mark.current_error_contract
 def test_midi_positions_unknown_instrument(client: TestClient, upload_dir: Path) -> None:
-    """Pins current behaviour expected to change in epic api-error-handling."""
+    """An unknown instrument is a 400 whose detail names it."""
     _install_sample(upload_dir, PLAYABLE_SAMPLE)
     response = client.post(
         "/midi2optimalPositions",
         json={"midi_file_name": PLAYABLE_SAMPLE.name, "instrument_name": "Piano"},
     )
     assert response.status_code == 400
-    assert response.json() == {"detail": "Instrument not found."}
+    assert "Piano" in response.json()["detail"]
 
 
-@pytest.mark.current_error_contract
 @pytest.mark.usefixtures("upload_dir")
 def test_midi_positions_file_checked_before_instrument(client: TestClient) -> None:
-    """Pins current behaviour expected to change in epic api-error-handling."""
+    """With a missing file and an unknown instrument, the missing file is reported (404)."""
     response = client.post(
         "/midi2optimalPositions",
         json={"midi_file_name": "missing.mid", "instrument_name": "Piano"},
     )
-    assert response.status_code == 400
-    assert response.json() == {"detail": "MIDI file not found"}
+    assert response.status_code == 404
+    assert "missing.mid" in response.json()["detail"]
 
 
-@pytest.mark.current_error_contract
 def test_midi_positions_unplayable_piece(client: TestClient, upload_dir: Path) -> None:
-    """Pins current behaviour expected to change in epic api-error-handling."""
+    """Position-graph errors are a 422 (becomes 200 once robust-midi-import T05 lands)."""
     _install_sample(upload_dir, UNPLAYABLE_SAMPLE)
     response = client.post(
         "/midi2optimalPositions",
         json={"midi_file_name": UNPLAYABLE_SAMPLE.name, "instrument_name": "Guitar"},
     )
-    assert response.status_code == 400
+    assert response.status_code == 422
     assert response.json()["detail"].startswith("Errors in building position graph")
 
 
-@pytest.mark.current_error_contract
 def test_midi_positions_zero_frame_rate(client: TestClient, upload_dir: Path) -> None:
-    """Pins current behaviour expected to change in epic api-error-handling.
-
-    A frame rate of 0 raises an unhandled exception today, which surfaces as a 500.
-    """
+    """A frame rate of 0 is rejected by pydantic validation (422)."""
     _install_sample(upload_dir, PLAYABLE_SAMPLE)
     response = client.post(
         "/midi2optimalPositions",
@@ -177,7 +169,7 @@ def test_midi_positions_zero_frame_rate(client: TestClient, upload_dir: Path) ->
             "midi_frame_rate": 0,
         },
     )
-    assert response.status_code == 500
+    assert response.status_code == 422
 
 
 @pytest.mark.usefixtures("upload_dir")

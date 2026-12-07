@@ -1,7 +1,7 @@
 """Characterisation tests for the instrument and note endpoints of the API.
 
-They pin the CURRENT behaviour, including the inconsistent error handling. Tests marked
-`current_error_contract` are expected to change in epic `api-error-handling`.
+Errors follow the contract of epic `api-error-handling` T02: 4xx with a `{"detail": str}`
+body (see test_api_errors.py for the full table).
 """
 
 import json
@@ -18,10 +18,6 @@ from backend.src.instruments.neck_instrument import Guitar
 CHORD_NOTES = ["C4", "E4", "G4"]
 CHORD_MIDI = [60, 64, 67]
 POSITION_KEYS = {"strings", "frets", "fingers", "id"}
-
-INSTRUMENT_NOT_FOUND = {"error": "Instrument not found."}
-NO_POSITION_BEST = {"error": "No valid position found for the given notes."}
-NO_POSITION_ALL = {"error": "No valid positions found for the given notes."}
 
 MALFORMED_NOTES = ["X4", "c4", "C", "C#", "C99"]
 
@@ -45,20 +41,18 @@ def test_instrument_details_each_known_instrument(client: TestClient, name: str)
     assert set(expected) == {"strings", "frets", "range", "description"}
 
 
-@pytest.mark.current_error_contract
 def test_instrument_details_unknown_instrument(client: TestClient) -> None:
-    """Pins current behaviour expected to change in api-error-handling (200 + error body)."""
+    """An unknown instrument is a 400 whose detail names it."""
     response = client.get("/getInstrumentDetails", params={"instrument_name": "Piano"})
-    assert response.status_code == 200
-    assert response.json() == INSTRUMENT_NOT_FOUND
+    assert response.status_code == 400
+    assert "Piano" in response.json()["detail"]
 
 
-@pytest.mark.current_error_contract
 def test_instrument_details_name_is_case_sensitive(client: TestClient) -> None:
-    """Pins current behaviour expected to change in api-error-handling (200 + error body)."""
+    """A wrongly cased instrument name is unknown: 400."""
     response = client.get("/getInstrumentDetails", params={"instrument_name": "guitar"})
-    assert response.status_code == 200
-    assert response.json() == INSTRUMENT_NOT_FOUND
+    assert response.status_code == 400
+    assert "guitar" in response.json()["detail"]
 
 
 def test_instrument_details_missing_param(client: TestClient) -> None:
@@ -79,36 +73,34 @@ def test_best_pos_matches_domain(client: TestClient) -> None:
     assert len(body["strings"]) == 3
 
 
-@pytest.mark.current_error_contract
 def test_best_pos_unknown_instrument(client: TestClient) -> None:
-    """Pins current behaviour expected to change in api-error-handling (200 + error body)."""
+    """An unknown instrument is a 400 whose detail names it."""
     response = client.post("/getBestPosFromNotes", json=_payload(CHORD_NOTES, "Piano"))
-    assert response.status_code == 200
-    assert response.json() == INSTRUMENT_NOT_FOUND
+    assert response.status_code == 400
+    assert "Piano" in response.json()["detail"]
 
 
-@pytest.mark.current_error_contract
 def test_best_pos_unplayable_note(client: TestClient) -> None:
-    """Pins current behaviour expected to change in api-error-handling (200 + error body)."""
+    """A well-formed note below the instrument's range is a 422 with a message."""
     response = client.post("/getBestPosFromNotes", json=_payload(["C1"]))
-    assert response.status_code == 200
-    assert response.json() == NO_POSITION_BEST
+    assert response.status_code == 422
+    assert isinstance(response.json()["detail"], str)
+    assert response.json()["detail"]
 
 
-@pytest.mark.current_error_contract
 def test_best_pos_empty_notes(client: TestClient) -> None:
-    """Pins current behaviour expected to change in api-error-handling (200 + error body)."""
+    """An empty note list is a 400."""
     response = client.post("/getBestPosFromNotes", json=_payload([]))
-    assert response.status_code == 200
-    assert response.json() == NO_POSITION_BEST
+    assert response.status_code == 400
+    assert response.json()["detail"]
 
 
-@pytest.mark.current_error_contract
 @pytest.mark.parametrize("note", MALFORMED_NOTES)
 def test_best_pos_malformed_note(client: TestClient, note: str) -> None:
-    """Pins current behaviour expected to change in api-error-handling (uncaught, 500)."""
+    """A malformed note is a 400 whose detail names it."""
     response = client.post("/getBestPosFromNotes", json=_payload([note]))
-    assert response.status_code == 500
+    assert response.status_code == 400
+    assert f"'{note}'" in response.json()["detail"]
 
 
 def test_best_pos_missing_field(client: TestClient) -> None:
@@ -139,27 +131,26 @@ def test_best_pos_is_among_all_pos(client: TestClient) -> None:
     assert best in [position_json for position_json, _ in everything.values()]
 
 
-@pytest.mark.current_error_contract
 def test_all_pos_unknown_instrument(client: TestClient) -> None:
-    """Pins current behaviour expected to change in api-error-handling (200 + error body)."""
+    """An unknown instrument is a 400 whose detail names it."""
     response = client.post("/getAllPosFromNotes", json=_payload(CHORD_NOTES, "Piano"))
-    assert response.status_code == 200
-    assert response.json() == INSTRUMENT_NOT_FOUND
+    assert response.status_code == 400
+    assert "Piano" in response.json()["detail"]
 
 
-@pytest.mark.current_error_contract
 def test_all_pos_unplayable_note(client: TestClient) -> None:
-    """Pins current behaviour expected to change in api-error-handling (200 + error body)."""
+    """A well-formed note below the instrument's range is a 422 with a message."""
     response = client.post("/getAllPosFromNotes", json=_payload(["C1"]))
-    assert response.status_code == 200
-    assert response.json() == NO_POSITION_ALL
+    assert response.status_code == 422
+    assert isinstance(response.json()["detail"], str)
+    assert response.json()["detail"]
 
 
-@pytest.mark.current_error_contract
 def test_all_pos_malformed_note(client: TestClient) -> None:
-    """Pins current behaviour expected to change in api-error-handling (uncaught, 500)."""
+    """A malformed note is a 400 whose detail names it."""
     response = client.post("/getAllPosFromNotes", json=_payload(["X4"]))
-    assert response.status_code == 500
+    assert response.status_code == 400
+    assert "'X4'" in response.json()["detail"]
 
 
 def test_instrument_details_mandolin_has_four_courses(client: TestClient) -> None:

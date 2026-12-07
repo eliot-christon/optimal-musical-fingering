@@ -56,8 +56,23 @@ def test_upload_dir_fixture_is_isolated(upload_dir: Path) -> None:
     assert not upload_dir.resolve().is_relative_to(REPO_UPLOADS)
 
 
-@pytest.mark.current_error_contract
-def test_unhandled_exception_surfaces_as_500(client: TestClient) -> None:
-    """A malformed note crashes the endpoint today: the client reports it as HTTP 500."""
+def test_malformed_note_is_a_client_error(client: TestClient) -> None:
+    """A malformed note is reported as a 400 with a detail message, not a 500."""
     response = client.post("/getBestPosFromNotes", json=MALFORMED_NOTE_ON_GUITAR)
+    assert response.status_code == 400
+    assert "X4" in response.json()["detail"]
+
+
+def test_unhandled_exception_surfaces_as_500(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An unexpected exception in a domain function still gives a 500, not a 4xx."""
+
+    def explode(*_args: object, **_kwargs: object) -> None:
+        message = "boom"
+        raise RuntimeError(message)
+
+    # Patched where the endpoint looks the function up, to simulate a bug in the domain layer.
+    monkeypatch.setattr(api, "get_best_pos_from_notes", explode)
+    response = client.post("/getBestPosFromNotes", json=C_MAJOR_ON_GUITAR)
     assert response.status_code == 500
