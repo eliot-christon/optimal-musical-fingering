@@ -9,6 +9,7 @@ import json
 import shutil
 from pathlib import Path
 
+import pretty_midi
 import pytest
 from fastapi.testclient import TestClient
 
@@ -141,14 +142,45 @@ def test_midi_positions_file_checked_before_instrument(client: TestClient) -> No
 
 
 def test_midi_positions_unplayable_piece(client: TestClient, upload_dir: Path) -> None:
-    """Position-graph errors are a 422 (becomes 200 once robust-midi-import T05 lands)."""
+    """Arrangement errors are a 422 naming the unplayable notes (200 once T05 lands)."""
     _install_sample(upload_dir, UNPLAYABLE_SAMPLE)
     response = client.post(
         "/midi2optimalPositions",
         json={"midi_file_name": UNPLAYABLE_SAMPLE.name, "instrument_name": "Guitar"},
     )
     assert response.status_code == 422
-    assert response.json()["detail"].startswith("Errors in building position graph")
+    assert "No valid positions found for notes" in response.json()["detail"]
+
+
+def test_midi_positions_success_shape(client: TestClient, upload_dir: Path) -> None:
+    """Keys are "0".."n-1" and every value has strings, frets, fingers and id."""
+    _install_sample(upload_dir, PLAYABLE_SAMPLE)
+    response = client.post(
+        "/midi2optimalPositions",
+        json={"midi_file_name": PLAYABLE_SAMPLE.name, "instrument_name": "Guitar"},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert len(body) > 0
+    assert list(body) == [str(i) for i in range(len(body))]
+    for value in body.values():
+        assert {"strings", "frets", "fingers", "id"} <= set(value)
+
+
+def test_midi_positions_no_notes_file(client: TestClient, upload_dir: Path, tmp_path: Path) -> None:
+    """A MIDI file without notes, uploaded through /upload, is a 422 mentioning no notes."""
+    empty = tmp_path / "empty_source.mid"
+    pretty_midi.PrettyMIDI().write(str(empty))
+    upload = client.post("/upload", files={"file": ("empty.mid", empty.read_bytes(), "audio/midi")})
+    assert upload.status_code == 200
+    assert (upload_dir / "empty.mid").exists()
+
+    response = client.post(
+        "/midi2optimalPositions",
+        json={"midi_file_name": "empty.mid", "instrument_name": "Guitar"},
+    )
+    assert response.status_code == 422
+    assert "no notes" in response.json()["detail"].lower()
 
 
 def test_midi_positions_zero_frame_rate(client: TestClient, upload_dir: Path) -> None:
