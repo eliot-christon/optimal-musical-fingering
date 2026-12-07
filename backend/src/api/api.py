@@ -19,13 +19,15 @@ from backend.src.instruments.neck_instrument import (
     NeckInstrument,
     Ukulele,
 )
+from backend.src.music_piece.arrangement.playable_reduction import ChordAdjustment
 from backend.src.music_piece.piano_roll import MidiFileError
 from backend.src.positions.neck_position import NeckPosition
 from backend.src.utils.note2num import note2num
+from backend.src.utils.num2note import num2note
 
 from .get_all_pos_from_notes import get_all_pos_from_notes
 from .get_best_pos_from_notes import get_best_pos_from_notes
-from .midi2optimal_positions import midi2optimal_positions
+from .midi2optimal_positions import midi2arrangement
 
 INSTRUMENT_CLASSES: dict[str, type[NeckInstrument]] = {
     "Guitar": Guitar,
@@ -195,10 +197,28 @@ async def upload_file(file: Annotated[UploadFile, File()]) -> dict:
     return {"info": f"file '{file.filename}' saved"}
 
 
+def adjustment_to_json(adjustment: ChordAdjustment) -> dict:
+    """The `adjustment` field of a position: the chord before and after, with note names."""
+    return {
+        "original": [num2note(note) for note in adjustment.original],
+        "played": [num2note(note) for note in adjustment.played],
+        "folded": [
+            {"from": num2note(source), "to": num2note(target)}
+            for source, target in adjustment.folded
+        ],
+        "dropped": [num2note(note) for note in adjustment.dropped],
+    }
+
+
 @app.post("/midi2optimalPositions")
 def midi2optimal_positions_api(user_input: MidiOptimalPositionsInput) -> dict:
     """
     This function takes a MIDI file name and an instrument, and returns the optimal positions.
+
+    The response maps each chord index ("0", "1", ...) to its position. When a chord had to
+    be changed to be playable, its position also has an `adjustment` field:
+    `{"original": [...], "played": [...], "folded": [{"from": ..., "to": ...}],
+    "dropped": [...]}`, with note names such as "C#3". Other positions have no such field.
     """
     midi_file_path = resolve_midi_path(user_input.midi_file_name)
     if not midi_file_path.is_file():
@@ -209,7 +229,7 @@ def midi2optimal_positions_api(user_input: MidiOptimalPositionsInput) -> dict:
     instrument = get_instrument(user_input.instrument_name)
 
     try:
-        optimal_positions = midi2optimal_positions(
+        arrangement = midi2arrangement(
             midi_file_path, instrument, midi_frame_rate=user_input.midi_frame_rate
         )
     except MidiFileError as e:
@@ -217,7 +237,10 @@ def midi2optimal_positions_api(user_input: MidiOptimalPositionsInput) -> dict:
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
 
-    return {num: pos.to_json() for num, pos in enumerate(optimal_positions)}
+    response = {num: pos.to_json() for num, pos in enumerate(arrangement.positions)}
+    for adjustment in arrangement.adjustments:
+        response[adjustment.index]["adjustment"] = adjustment_to_json(adjustment)
+    return response
 
 
 @app.get("/getInstrumentDetails")
