@@ -26,12 +26,13 @@ urls.repository = "https://github.com/eliot-christon/optimal-musical-fingering"
 
 [dependency-groups]
 dev = [
+  "httpx>=0.27",
   "mypy>=1.16.1",
   "pre-commit>=4.2",
   "pylint>=3.3.7",
   "pytest>=8.4.1",
   "pytest-cov>=6.2.1",
-  "ruff>=0.12.2",
+  "ruff==0.12.2",                    # keep in sync with the ruff-pre-commit rev in .pre-commit-config.yaml
   "types-requests>=2.32.4.20250611",
 ]
 
