@@ -4,9 +4,14 @@ This is the test suite for the PianoRoll class.
 
 from pathlib import Path
 
+import pretty_midi
+
 from backend.src.music_piece.piano_roll import PianoRoll
 
 PATH_TO_MIDI_FILE = Path("backend/assets/midi_files/test_sample3.mid")
+FS = 20
+C4, E4, BASS_DRUM = 60, 64, 36
+SUSTAIN_PEDAL = 64
 
 basic_roll = [[False, True, False, False], [True, True, False, False], [False, True, True, False]]
 
@@ -38,3 +43,75 @@ def test_transposed_roll() -> None:
         [False, False, True],
         [False, False, False],
     ]
+
+
+def _write_midi(path: Path, *instruments: pretty_midi.Instrument) -> Path:
+    """Writes a MIDI file holding the given instruments and returns its path."""
+    midi = pretty_midi.PrettyMIDI()
+    midi.instruments.extend(instruments)
+    midi.write(path.as_posix())
+    return path
+
+
+def _track(
+    pitch: int, start: float, end: float, *, is_drum: bool = False
+) -> pretty_midi.Instrument:
+    """One instrument playing a single note."""
+    instrument = pretty_midi.Instrument(program=0, is_drum=is_drum)
+    instrument.notes.append(pretty_midi.Note(velocity=100, pitch=pitch, start=start, end=end))
+    return instrument
+
+
+def test_from_midi_merges_tracks_of_different_lengths(tmp_path: Path) -> None:
+    """Tracks of different lengths are padded to the widest one, every note is kept."""
+    path = _write_midi(tmp_path / "two.mid", _track(C4, 0.0, 1.0), _track(E4, 0.0, 3.0))
+    roll = PianoRoll.from_midi(path, fs=FS).roll
+    assert len(roll) == 128
+    assert len({len(row) for row in roll}) == 1
+    assert len(roll[0]) >= 60
+    assert roll[C4][0]
+    assert not roll[C4][50]
+    assert roll[E4][0]
+    assert roll[E4][50]
+
+
+def test_from_midi_ignores_drum_tracks(tmp_path: Path) -> None:
+    """A drum track adds no pitch and does not stretch the roll."""
+    pitched_only = _write_midi(tmp_path / "pitched.mid", _track(C4, 0.0, 1.0))
+    with_drums = _write_midi(
+        tmp_path / "drums.mid", _track(C4, 0.0, 1.0), _track(BASS_DRUM, 0.0, 5.0, is_drum=True)
+    )
+    expected = PianoRoll.from_midi(pitched_only, fs=FS).roll
+    roll = PianoRoll.from_midi(with_drums, fs=FS).roll
+    assert not any(roll[BASS_DRUM])
+    assert len(roll[0]) == len(expected[0])
+    assert roll == expected
+
+
+def test_from_midi_without_instruments_gives_empty_rows(tmp_path: Path) -> None:
+    """A file with no instruments gives 128 empty rows, not an exception."""
+    piano_roll = PianoRoll.from_midi(_write_midi(tmp_path / "empty.mid"), fs=FS)
+    assert piano_roll.roll == [[] for _ in range(128)]
+    assert piano_roll.transposed_roll == []
+
+
+def test_from_midi_with_only_drums_gives_empty_rows(tmp_path: Path) -> None:
+    """A file with only drum tracks is treated like a file with no instruments."""
+    path = _write_midi(tmp_path / "drums_only.mid", _track(BASS_DRUM, 0.0, 2.0, is_drum=True))
+    piano_roll = PianoRoll.from_midi(path, fs=FS)
+    assert piano_roll.roll == [[] for _ in range(128)]
+    assert piano_roll.transposed_roll == []
+
+
+def test_from_midi_ignores_sustain_pedal(tmp_path: Path) -> None:
+    """The sustain pedal (CC64) does not extend a note."""
+    track = _track(C4, 0.0, 0.5)
+    track.control_changes.extend(
+        [
+            pretty_midi.ControlChange(number=SUSTAIN_PEDAL, value=127, time=0.0),
+            pretty_midi.ControlChange(number=SUSTAIN_PEDAL, value=0, time=2.0),
+        ]
+    )
+    roll = PianoRoll.from_midi(_write_midi(tmp_path / "pedal.mid", track), fs=FS).roll
+    assert roll[C4][0]
+    assert not roll[C4][20]
