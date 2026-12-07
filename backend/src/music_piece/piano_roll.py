@@ -8,6 +8,10 @@ from pathlib import Path
 import pretty_midi
 
 
+class MidiFileError(Exception):
+    """Raised when a file cannot be read as a MIDI file."""
+
+
 class PianoRoll:
     """
     A PianoRoll is a representation of musical notes over time, where rows correspond to pitches
@@ -25,8 +29,17 @@ class PianoRoll:
     def from_midi(cls, midi_path: Path, fs: int = 20) -> "PianoRoll":
         """
         Creates a PianoRoll object from a MIDI file.
+
+        Raises:
+            MidiFileError: if the file cannot be parsed as a MIDI file.
         """
-        midi_data = pretty_midi.PrettyMIDI(midi_path.as_posix())
+        try:
+            midi_data = pretty_midi.PrettyMIDI(midi_path.as_posix())
+        # The MIDI parser raises many unrelated exception types (OSError, EOFError,
+        # KeyError, ...) on corrupt input; any of them means "not a readable MIDI file".
+        except Exception as e:  # pylint: disable=broad-exception-caught
+            msg = f"File '{midi_path.name}' is not a valid MIDI file"
+            raise MidiFileError(msg) from e
 
         # Merge all instruments into one piano roll
         piano_roll = sum(instr.get_piano_roll(fs=fs) for instr in midi_data.instruments)
