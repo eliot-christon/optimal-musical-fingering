@@ -5,6 +5,10 @@ A chord with no valid position has its voices ranked by importance on the origin
 pitches, then each voice is folded by whole octaves into the instrument's range, and the
 chord is thinned one voice at a time, least important first, until it can be played.
 Chords that are already playable are left exactly as they are.
+
+Each changed chord is reported with the fate of every original note: unchanged, folded
+(moved by octaves, from which pitch to which) or dropped. A note folded onto a pitch that
+is played anyway counts as folded, never as dropped: its pitch class is still heard.
 """
 
 from dataclasses import dataclass
@@ -28,11 +32,20 @@ class VoicePriority(Enum):
 
 @dataclass(frozen=True)
 class ChordAdjustment:
-    """A chord changed to make it playable: its index in the piece, before and after."""
+    """A chord changed to make it playable: its index in the piece, before and after.
+
+    `folded` lists the original notes moved by octaves into range whose new pitch is played,
+    as (original pitch, played pitch) pairs sorted by original pitch. This includes a note
+    folded onto a pitch the chord already had. `dropped` lists, in ascending order, the
+    original notes whose (folded) pitch is not played at all. Every other original note is
+    played unchanged.
+    """
 
     index: int
     original: tuple[int, ...]
     played: tuple[int, ...]
+    folded: tuple[tuple[int, int], ...]
+    dropped: tuple[int, ...]
 
 
 def is_playable(chord: tuple[int, ...], instrument: NeckInstrument) -> bool:
@@ -97,6 +110,30 @@ def reduce_chord(
     return tuple(sorted(kept))
 
 
+def describe_adjustment(
+    index: int,
+    original: tuple[int, ...],
+    played: tuple[int, ...],
+    instrument: NeckInstrument,
+) -> ChordAdjustment:
+    """Builds the adjustment of a changed chord, with the fate of each original note.
+
+    Folding is deterministic, so each note's fate follows from the chords before and after:
+    a note whose folded pitch is played was kept (folded if that pitch differs), any other
+    note was dropped.
+    """
+    played_notes = set(played)
+    folded: list[tuple[int, int]] = []
+    dropped: list[int] = []
+    for note in sorted(set(original)):
+        target = fold_note(note, instrument)
+        if target not in played_notes:
+            dropped.append(note)
+        elif target != note:
+            folded.append((note, target))
+    return ChordAdjustment(index, original, played, tuple(folded), tuple(dropped))
+
+
 def reduce_to_playable(
     music_piece: MusicPiece,
     instrument: NeckInstrument,
@@ -105,14 +142,15 @@ def reduce_to_playable(
     """Returns a copy of the piece where every chord is playable, and what was changed.
 
     Start times and durations are kept and the input piece is not modified. There is one
-    adjustment per changed chord, giving its index, original notes and played notes.
+    adjustment per changed chord, giving its index, original and played notes, and which
+    notes were folded or dropped (see `ChordAdjustment`).
     """
     reduced = MusicPiece(title=music_piece.title)
     adjustments: list[ChordAdjustment] = []
     for index, timed_chord in enumerate(music_piece.timed_chords):
         played = reduce_chord(timed_chord.chord, instrument, priority)
         if played != timed_chord.chord:
-            adjustments.append(ChordAdjustment(index, timed_chord.chord, played))
+            adjustments.append(describe_adjustment(index, timed_chord.chord, played, instrument))
         reduced.add_timed_chord(
             TimedChord(
                 chord=played, start_time=timed_chord.start_time, duration=timed_chord.duration
