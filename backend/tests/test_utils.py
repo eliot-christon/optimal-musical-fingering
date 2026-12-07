@@ -2,6 +2,8 @@
 This is the test suite for the utility functions of the musical instrument fingering application.
 """
 
+import re
+
 import pytest
 
 from backend.src.utils import constants
@@ -17,10 +19,33 @@ def test_note2num_conversion() -> None:
     assert note2num("B4") == 71
 
 
-def test_note2num_raises() -> None:
-    """Test the note to MIDI number conversion raises errors."""
-    with pytest.raises(KeyError):
-        note2num("H4")
+@pytest.mark.parametrize("note", ["H4", "c4", "C", "C#", "C4.5", "Cx4"])
+def test_note2num_malformed_raises_value_error_naming_the_note(note: str) -> None:
+    """A malformed note raises ValueError, and the message names the offending note."""
+    with pytest.raises(ValueError, match=re.escape(note)):
+        note2num(note)
+
+
+def test_note2num_empty_raises_value_error() -> None:
+    """An empty note raises ValueError saying it is empty."""
+    with pytest.raises(ValueError, match="empty"):
+        note2num("")
+
+
+@pytest.mark.parametrize("note", ["Cb-1", "G#9"])
+def test_note2num_out_of_range_raises_value_error(note: str) -> None:
+    """A note outside the MIDI range (0-127) raises ValueError."""
+    with pytest.raises(ValueError, match=re.escape(note)):
+        note2num(note)
+
+
+@pytest.mark.parametrize(
+    ("note", "expected"),
+    [("C4", 60), ("D#5", 75), ("B4", 71), ("Bb3", 58), ("C-1", 0), ("G9", 127)],
+)
+def test_note2num_valid_notes_unchanged(note: str, expected: int) -> None:
+    """Valid notes convert exactly as before, including the MIDI range bounds."""
+    assert note2num(note) == expected
 
 
 def test_num2note_conversion() -> None:

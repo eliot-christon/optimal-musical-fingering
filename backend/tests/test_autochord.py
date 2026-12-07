@@ -37,7 +37,7 @@ def test_name_chord_raises() -> None:
     """Test the naming of chords raises errors for invalid input."""
     with pytest.raises(ValueError):
         name_chord([])
-    with pytest.raises(KeyError):
+    with pytest.raises(ValueError, match="H4"):
         name_chord(["C4", "E4", "G4", "H4"])
     with pytest.raises(ValueError):
         name_chord(["C4", "E4"])
