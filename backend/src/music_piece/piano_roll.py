@@ -30,6 +30,10 @@ class PianoRoll:
         """
         Creates a PianoRoll object from a MIDI file.
 
+        All pitched tracks are merged, the shorter ones padded with silence. Drum tracks
+        are ignored (their notes are not pitches) and so is the sustain pedal (CC64): a
+        note lasts as long as it is held. A file with no pitched track gives 128 empty rows.
+
         Raises:
             MidiFileError: if the file cannot be parsed as a MIDI file.
         """
@@ -41,8 +45,10 @@ class PianoRoll:
             msg = f"File '{midi_path.name}' is not a valid MIDI file"
             raise MidiFileError(msg) from e
 
-        # Merge all instruments into one piano roll
-        piano_roll = sum(instr.get_piano_roll(fs=fs) for instr in midi_data.instruments)
+        midi_data.instruments = [instr for instr in midi_data.instruments if not instr.is_drum]
+        # pretty_midi pads every track to the longest one and gives a (128, 0) roll when
+        # there is no track; pedal_threshold=None ignores the sustain pedal
+        piano_roll = midi_data.get_piano_roll(fs=fs, pedal_threshold=None)
 
         # Convert to boolean (note present or not)
         note_on = piano_roll > 0
