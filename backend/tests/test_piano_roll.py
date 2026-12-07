@@ -5,6 +5,7 @@ This is the test suite for the PianoRoll class.
 from pathlib import Path
 
 import pretty_midi
+import pytest
 
 from backend.src.music_piece.piano_roll import PianoRoll
 
@@ -115,3 +116,69 @@ def test_from_midi_ignores_sustain_pedal(tmp_path: Path) -> None:
     roll = PianoRoll.from_midi(_write_midi(tmp_path / "pedal.mid", track), fs=FS).roll
     assert roll[C4][0]
     assert not roll[C4][20]
+
+
+def test_roll_built_without_onsets_has_none() -> None:
+    """A hand-built roll has no onset data."""
+    piano_roll = PianoRoll(roll=basic_roll, frame_rate=30)
+    assert piano_roll.onsets is None
+
+
+def test_roll_built_with_onsets_exposes_them() -> None:
+    """Onsets passed at construction are returned unchanged."""
+    onsets = [[True, False, False, False], [False] * 4, [False] * 4]
+    piano_roll = PianoRoll(roll=basic_roll, frame_rate=30, onsets=onsets)
+    assert piano_roll.onsets == onsets
+
+
+def test_from_midi_onsets_mark_note_start(tmp_path: Path) -> None:
+    """A single note has an onset on its first frame only."""
+    path = _write_midi(tmp_path / "one.mid", _track(C4, 0.0, 0.5))
+    onsets = PianoRoll.from_midi(path, fs=FS).onsets
+    assert onsets is not None
+    assert len(onsets) == 128
+    assert onsets[C4][0]
+    assert not onsets[C4][5]
+
+
+def test_from_midi_onsets_have_same_shape_as_roll(tmp_path: Path) -> None:
+    """Onsets are 128 rows with the same number of frames as the roll."""
+    path = _write_midi(tmp_path / "shape.mid", _track(C4, 0.0, 0.5), _track(E4, 0.0, 3.0))
+    piano_roll = PianoRoll.from_midi(path, fs=FS)
+    assert piano_roll.onsets is not None
+    assert [len(row) for row in piano_roll.onsets] == [len(row) for row in piano_roll.roll]
+
+
+def test_from_midi_onsets_back_to_back_notes(tmp_path: Path) -> None:
+    """Two consecutive notes of the same pitch each have an onset."""
+    track = pretty_midi.Instrument(program=0)
+    track.notes.append(pretty_midi.Note(velocity=100, pitch=C4, start=0.0, end=0.5))
+    track.notes.append(pretty_midi.Note(velocity=100, pitch=C4, start=0.5, end=1.0))
+    onsets = PianoRoll.from_midi(_write_midi(tmp_path / "two.mid", track), fs=FS).onsets
+    assert onsets is not None
+    assert onsets[C4][0]
+    assert onsets[C4][10]
+    assert not onsets[C4][5]
+
+
+def test_from_midi_drum_notes_give_no_onset(tmp_path: Path) -> None:
+    """Drum notes never produce an onset."""
+    path = _write_midi(
+        tmp_path / "drums.mid", _track(C4, 0.0, 1.0), _track(BASS_DRUM, 0.0, 1.0, is_drum=True)
+    )
+    onsets = PianoRoll.from_midi(path, fs=FS).onsets
+    assert onsets is not None
+    assert not any(onsets[BASS_DRUM])
+    assert onsets[C4][0]
+
+
+def test_from_midi_without_instruments_gives_empty_onsets(tmp_path: Path) -> None:
+    """A file with no instruments gives 128 empty onset rows."""
+    piano_roll = PianoRoll.from_midi(_write_midi(tmp_path / "empty.mid"), fs=FS)
+    assert piano_roll.onsets == [[] for _ in range(128)]
+
+
+def test_roll_with_onsets_of_another_shape_is_rejected() -> None:
+    """Onsets that do not match the roll's shape are refused at construction."""
+    with pytest.raises(ValueError, match="same shape"):
+        PianoRoll(roll=basic_roll, frame_rate=1, onsets=[row[:-1] for row in basic_roll])
