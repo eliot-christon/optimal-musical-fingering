@@ -30,7 +30,11 @@ def build_position_graph(music_piece: MusicPiece, instrument: NeckInstrument) ->
     Returns:
         PositionGraph: The constructed position graph along with any error messages.
     """
-    time_index_coef = 10000  # to create unique node IDs
+    # A node ID is placement_code * time_index_coef + time_index, decoded with
+    # node_id // time_index_coef. The coefficient must stay above every time index, or two
+    # (position, time) pairs could share an ID: it grows with the piece (10_000 up to 9_999
+    # chords, so short pieces keep the same IDs as before).
+    time_index_coef = 10 ** max(4, len(str(len(music_piece.timed_chords))))
     graph = Graph()
     position_map: list[list[int]] = []
     errors: list[str] = []
