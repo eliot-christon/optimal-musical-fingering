@@ -2,24 +2,41 @@
 This module provides a function to convert musical notes to their corresponding MIDI note numbers.
 """
 
+import re
+
 from .constants import MAX_MIDI_NOTE, MIN_MIDI_NOTE
+
+# A note is an uppercase letter, an optional alteration (# or b) and an integer octave
+NOTE_PATTERN = re.compile(r"(?P<letter>[A-G])(?P<alt>[#b]?)(?P<octave>-?\d+)")
+LETTER_VALUES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
 
 def note2num(note: str) -> int:
-    """Convert a note to its corresponding number.(midi note number, C0 = 0, G10 = MAX_MIDI_NOTE)"""
-    notes = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
+    """Convert a note to its corresponding number (midi note number, C-1 = 0, G9 = 127).
 
-    # the note has, at least, 1 letter and 1 number. It could also have an alteration (# or b)
-    letter = note[0]
-    if note[1] in ["#", "b"]:
-        alt = note[1]
-        octave = int(note[2:])
-    else:
-        alt = ""
-        octave = int(note[1:])
+    Args:
+        note (str): the note, e.g. "C4", "D#5", "Bb3"
 
-    num = notes[letter] + 12 * (octave + 1)
-    num += 1 * (alt == "#") - 1 * (alt == "b")
+    Returns:
+        int: the MIDI note number
+
+    Raises:
+        ValueError: if the note is malformed or outside the MIDI range. The message
+            contains the offending note.
+    """
+    match = NOTE_PATTERN.fullmatch(note)
+    if match is None:
+        if not note:
+            msg = "Invalid note '': the note is empty"
+            raise ValueError(msg)
+        msg = (
+            f"Invalid note {note!r}: expected an uppercase letter A-G, an optional # or b, "
+            "and an integer octave (e.g. 'C4', 'D#5', 'Bb3')"
+        )
+        raise ValueError(msg)
+
+    num = LETTER_VALUES[match["letter"]] + 12 * (int(match["octave"]) + 1)
+    num += 1 * (match["alt"] == "#") - 1 * (match["alt"] == "b")
 
     if num < MIN_MIDI_NOTE or num > MAX_MIDI_NOTE:
         raise ValueError(
