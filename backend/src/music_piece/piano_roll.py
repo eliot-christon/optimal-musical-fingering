@@ -18,11 +18,28 @@ class PianoRoll:
     and columns correspond to time frames.
 
     The roll is a 2D array where each element is a boolean indicating the presence of a note.
+    Optional onsets, with the same shape, are True where a note is struck: they tell a note
+    struck again apart from a note held, which the roll alone cannot.
     """
 
-    def __init__(self, roll: Iterable[Iterable[bool]], frame_rate: int = 20) -> None:
-        """Initializes a PianoRoll object. Always stores roll as a list of lists."""
+    def __init__(
+        self,
+        roll: Iterable[Iterable[bool]],
+        frame_rate: int = 20,
+        onsets: Iterable[Iterable[bool]] | None = None,
+    ) -> None:
+        """Initializes a PianoRoll object. Always stores roll (and onsets) as lists of lists.
+
+        Raises:
+            ValueError: if onsets are given and their shape differs from the roll's.
+        """
         self.__roll = [list(row) for row in roll]
+        self.__onsets = None if onsets is None else [list(row) for row in onsets]
+        if self.__onsets is not None and [len(row) for row in self.__onsets] != [
+            len(row) for row in self.__roll
+        ]:
+            msg = "onsets must have the same shape as the roll"
+            raise ValueError(msg)
         self.frame_rate = frame_rate
 
     @classmethod
@@ -53,12 +70,35 @@ class PianoRoll:
         # Convert to boolean (note present or not)
         note_on = piano_roll > 0
 
-        return cls(roll=note_on, frame_rate=fs)
+        # A note is struck on the first frame pretty_midi gives it: int(start * fs).
+        # Notes shorter than one frame are not in the roll, so they get no onset either.
+        width = note_on.shape[1]
+        onsets = [[False] * width for _ in range(note_on.shape[0])]
+        for instrument in midi_data.instruments:
+            for note in instrument.notes:
+                start, end = int(note.start * fs), int(note.end * fs)
+                # a velocity-0 note is silent in the roll, it must not split a held note
+                if note.velocity > 0 and start < min(end, width):
+                    onsets[note.pitch][start] = True
+
+        return cls(roll=note_on, frame_rate=fs, onsets=onsets)
 
     @property
     def roll(self) -> list[list[bool]]:
         """Returns the piano roll as a 2D list."""
         return self.__roll
+
+    @property
+    def onsets(self) -> list[list[bool]] | None:
+        """Returns where notes are struck (same shape as the roll), or None if unknown."""
+        return self.__onsets
+
+    @property
+    def transposed_onsets(self) -> list[list[bool]] | None:
+        """Returns the onsets frame by frame (like transposed_roll), or None if unknown."""
+        if self.__onsets is None:
+            return None
+        return [list(frame) for frame in zip(*self.__onsets, strict=False)]
 
     @property
     def transposed_roll(self) -> list[list[bool]]:
