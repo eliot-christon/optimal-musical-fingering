@@ -1,0 +1,187 @@
+"""
+Characterisation tests for the MIDI endpoints (/upload and /midi2optimalPositions).
+
+They pin the current behaviour, errors included, against an isolated upload folder.
+Tests marked current_error_contract are expected to change in epic api-error-handling.
+"""
+
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+from backend.src.api.midi2optimal_positions import midi2optimal_positions
+from backend.src.instruments.neck_instrument import Guitar
+
+MIDI_SAMPLES_DIR = Path(__file__).parents[1] / "assets" / "midi_files"
+PLAYABLE_SAMPLE = MIDI_SAMPLES_DIR / "test_sample4.mid"
+UNPLAYABLE_SAMPLE = MIDI_SAMPLES_DIR / "test_sample1.mid"
+REPO_UPLOAD_DIR = Path(__file__).parents[2] / ".uploads" / "midi"
+
+
+def _install_sample(upload_dir: Path, sample: Path) -> None:
+    shutil.copy(sample, upload_dir / sample.name)
+
+
+# POST /upload
+
+
+def test_upload_mid_file_saved(client: TestClient, upload_dir: Path) -> None:
+    """A .mid upload is saved byte-identical under the upload folder."""
+    content = PLAYABLE_SAMPLE.read_bytes()
+    response = client.post("/upload", files={"file": ("song.mid", content, "audio/midi")})
+    assert response.status_code == 200
+    assert response.json() == {"info": "file 'song.mid' saved"}
+    assert (upload_dir / "song.mid").read_bytes() == content
+
+
+def test_upload_does_not_touch_repo_uploads(client: TestClient, upload_dir: Path) -> None:
+    """The upload lands in the isolated folder, not in the repo uploads folder."""
+    name = "isolation_check_song.mid"
+    existed_before = (REPO_UPLOAD_DIR / name).exists()
+    response = client.post("/upload", files={"file": (name, b"data", "audio/midi")})
+    assert response.status_code == 200
+    assert (upload_dir / name).exists()
+    assert (REPO_UPLOAD_DIR / name).exists() == existed_before
+
+
+def test_upload_overwrites_same_name(client: TestClient, upload_dir: Path) -> None:
+    """Uploading the same name twice keeps the latest content."""
+    first = client.post("/upload", files={"file": ("song.mid", b"content A", "audio/midi")})
+    second = client.post("/upload", files={"file": ("song.mid", b"content B", "audio/midi")})
+    assert first.status_code == 200
+    assert second.status_code == 200
+    assert (upload_dir / "song.mid").read_bytes() == b"content B"
+
+
+@pytest.mark.current_error_contract
+def test_upload_wrong_extension(client: TestClient, upload_dir: Path) -> None:
+    """Pins current behaviour expected to change in epic api-error-handling."""
+    response = client.post("/upload", files={"file": ("song.txt", b"data", "text/plain")})
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid file extension"}
+    assert not list(upload_dir.iterdir())
+
+
+@pytest.mark.current_error_contract
+def test_upload_extension_is_case_sensitive(client: TestClient, upload_dir: Path) -> None:
+    """Pins current behaviour expected to change in epic api-error-handling."""
+    response = client.post("/upload", files={"file": ("song.MID", b"data", "audio/midi")})
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Invalid file extension"}
+    assert not list(upload_dir.iterdir())
+
+
+def test_upload_missing_file_field(client: TestClient, upload_dir: Path) -> None:
+    """A multipart request without a file part is rejected with 422."""
+    response = client.post("/upload", files={"other": ("song.mid", b"data", "audio/midi")})
+    assert response.status_code == 422
+    assert not list(upload_dir.iterdir())
+
+
+# POST /midi2optimalPositions
+
+
+def test_midi_positions_matches_domain(client: TestClient, upload_dir: Path) -> None:
+    """The endpoint returns the domain positions, keyed by index."""
+    _install_sample(upload_dir, PLAYABLE_SAMPLE)
+    expected = midi2optimal_positions(PLAYABLE_SAMPLE, Guitar(), midi_frame_rate=20)
+
+    response = client.post(
+        "/midi2optimalPositions",
+        json={"midi_file_name": PLAYABLE_SAMPLE.name, "instrument_name": "Guitar"},
+    )
+
+    assert response.status_code == 200
+    body = response.json()
+    assert list(body) == [str(i) for i in range(len(expected))]
+    for index, position in enumerate(expected):
+        assert body[str(index)] == json.loads(json.dumps(position.to_json()))
+
+
+def test_midi_positions_default_frame_rate_is_20(client: TestClient, upload_dir: Path) -> None:
+    """Omitting midi_frame_rate is the same as sending 20."""
+    _install_sample(upload_dir, PLAYABLE_SAMPLE)
+    payload = {"midi_file_name": PLAYABLE_SAMPLE.name, "instrument_name": "Guitar"}
+
+    default = client.post("/midi2optimalPositions", json=payload)
+    explicit = client.post("/midi2optimalPositions", json={**payload, "midi_frame_rate": 20})
+
+    assert default.status_code == 200
+    assert explicit.status_code == 200
+    assert default.json() == explicit.json()
+
+
+@pytest.mark.current_error_contract
+@pytest.mark.usefixtures("upload_dir")
+def test_midi_positions_file_not_found(client: TestClient) -> None:
+    """Pins current behaviour expected to change in epic api-error-handling."""
+    response = client.post(
+        "/midi2optimalPositions",
+        json={"midi_file_name": "missing.mid", "instrument_name": "Guitar"},
+    )
+    assert response.status_code == 400
+    assert response.json() == {"detail": "MIDI file not found"}
+
+
+@pytest.mark.current_error_contract
+def test_midi_positions_unknown_instrument(client: TestClient, upload_dir: Path) -> None:
+    """Pins current behaviour expected to change in epic api-error-handling."""
+    _install_sample(upload_dir, PLAYABLE_SAMPLE)
+    response = client.post(
+        "/midi2optimalPositions",
+        json={"midi_file_name": PLAYABLE_SAMPLE.name, "instrument_name": "Piano"},
+    )
+    assert response.status_code == 400
+    assert response.json() == {"detail": "Instrument not found."}
+
+
+@pytest.mark.current_error_contract
+@pytest.mark.usefixtures("upload_dir")
+def test_midi_positions_file_checked_before_instrument(client: TestClient) -> None:
+    """Pins current behaviour expected to change in epic api-error-handling."""
+    response = client.post(
+        "/midi2optimalPositions",
+        json={"midi_file_name": "missing.mid", "instrument_name": "Piano"},
+    )
+    assert response.status_code == 400
+    assert response.json() == {"detail": "MIDI file not found"}
+
+
+@pytest.mark.current_error_contract
+def test_midi_positions_unplayable_piece(client: TestClient, upload_dir: Path) -> None:
+    """Pins current behaviour expected to change in epic api-error-handling."""
+    _install_sample(upload_dir, UNPLAYABLE_SAMPLE)
+    response = client.post(
+        "/midi2optimalPositions",
+        json={"midi_file_name": UNPLAYABLE_SAMPLE.name, "instrument_name": "Guitar"},
+    )
+    assert response.status_code == 400
+    assert response.json()["detail"].startswith("Errors in building position graph")
+
+
+@pytest.mark.current_error_contract
+def test_midi_positions_zero_frame_rate(client: TestClient, upload_dir: Path) -> None:
+    """Pins current behaviour expected to change in epic api-error-handling.
+
+    A frame rate of 0 raises an unhandled exception today, which surfaces as a 500.
+    """
+    _install_sample(upload_dir, PLAYABLE_SAMPLE)
+    response = client.post(
+        "/midi2optimalPositions",
+        json={
+            "midi_file_name": PLAYABLE_SAMPLE.name,
+            "instrument_name": "Guitar",
+            "midi_frame_rate": 0,
+        },
+    )
+    assert response.status_code == 500
+
+
+@pytest.mark.usefixtures("upload_dir")
+def test_midi_positions_missing_field(client: TestClient) -> None:
+    """A body without instrument_name is rejected with 422."""
+    response = client.post("/midi2optimalPositions", json={"midi_file_name": PLAYABLE_SAMPLE.name})
+    assert response.status_code == 422
