@@ -90,15 +90,19 @@ class MidiOptimalPositionsInput(BaseModel):
     midi_frame_rate: int = Field(default=20, gt=0)
 
 
+# The frontend is served by this app on port 8000. Opening it as 127.0.0.1 while it calls
+# localhost (or the reverse) is cross-origin, so both spellings are allowed. Any other
+# page the user visits must not be able to read the API's responses.
+CORS_ALLOWED_ORIGINS = ["http://localhost:8000", "http://127.0.0.1:8000"]
+
 app = FastAPI()
 
-# Allow CORS for all origins
+# No allow_headers: Content-Type, the only header the frontend sets, is always allowed.
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allows all origins
-    allow_credentials=True,
-    allow_methods=["*"],  # Allows all methods
-    allow_headers=["*"],  # Allows all headers
+    allow_origins=CORS_ALLOWED_ORIGINS,
+    allow_credentials=False,  # the app uses no cookies or authentication
+    allow_methods=["GET", "POST"],
 )
 
 
