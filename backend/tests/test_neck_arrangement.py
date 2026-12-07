@@ -23,10 +23,19 @@ from backend.src.music_piece.arrangement.build_position_graph import (
     PositionGraph,
     build_position_graph,
 )
-from backend.src.music_piece.arrangement.neck_arrangement import neck_arrangement
+from backend.src.music_piece.arrangement.neck_arrangement import (
+    NeckArrangement,
+    neck_arrangement,
+    neck_arrangement_with_adjustments,
+)
+from backend.src.music_piece.arrangement.playable_reduction import (
+    VoicePriority,
+    reduce_to_playable,
+)
 from backend.src.music_piece.music_piece import MusicPiece
 from backend.src.music_piece.timed_chord import TimedChord
 from backend.src.positions.neck_position import NeckPosition
+from backend.src.utils.note2num import note2num
 
 MIDI_SAMPLES_DIR = Path(__file__).parents[1] / "assets" / "midi_files"
 SAMPLE1 = MIDI_SAMPLES_DIR / "test_sample1.mid"
@@ -195,3 +204,92 @@ def test_every_sample_is_arranged_on_every_instrument(
     assert len(positions) == len(piece.timed_chords)
     for position in positions:
         assert instrument.is_valid_position(position)
+
+
+def _played_pitches(instrument: NeckInstrument, position: NeckPosition) -> set[int]:
+    """MIDI numbers sounded by a position (empty for an invalid position)."""
+    return {note2num(n) for n in instrument.get_notes(position) if n is not None}
+
+
+@mark.parametrize("sample", [SAMPLE4, SAMPLE1], ids=lambda path: path.stem)
+def test_with_adjustments_same_positions_as_neck_arrangement(sample: Path) -> None:
+    """The new function gives the same fingering as neck_arrangement."""
+    piece = MusicPiece.from_midi(sample)
+    result = neck_arrangement_with_adjustments(piece, Guitar())
+    assert isinstance(result, NeckArrangement)
+    assert _fingering(result.positions) == _fingering(neck_arrangement(piece, Guitar()))
+
+
+def test_with_adjustments_playable_piece_has_no_adjustment() -> None:
+    """sample4 / Guitar is playable as written: no adjustment."""
+    piece = MusicPiece.from_midi(SAMPLE4)
+    assert not neck_arrangement_with_adjustments(piece, Guitar()).adjustments
+
+
+def test_with_adjustments_match_the_reduction() -> None:
+    """sample1 / Guitar adjustments are exactly those of reduce_to_playable."""
+    piece = MusicPiece.from_midi(SAMPLE1)
+    adjustments = neck_arrangement_with_adjustments(piece, Guitar()).adjustments
+    assert adjustments
+    assert adjustments == reduce_to_playable(piece, Guitar())[1]
+
+
+def test_with_adjustments_forwards_priority() -> None:
+    """The priority argument reaches the reduction."""
+    piece = MusicPiece.from_midi(SAMPLE1)
+    adjustments = neck_arrangement_with_adjustments(
+        piece, Guitar(), VoicePriority.BASS_FIRST
+    ).adjustments
+    assert adjustments == reduce_to_playable(piece, Guitar(), VoicePriority.BASS_FIRST)[1]
+
+
+@mark.parametrize("instrument_class", INSTRUMENT_CLASSES)
+def test_with_adjustments_index_aligned_with_positions(
+    instrument_class: type[NeckInstrument],
+) -> None:
+    """Each adjustment's index points at the position that plays its `played` chord."""
+    piece = MusicPiece.from_midi(SAMPLE1)
+    instrument = instrument_class()
+    result = neck_arrangement_with_adjustments(piece, instrument)
+    indices = [a.index for a in result.adjustments]
+    assert indices == sorted(set(indices))
+    for adjustment in result.adjustments:
+        assert 0 <= adjustment.index < len(result.positions)
+        position = result.positions[adjustment.index]
+        assert _played_pitches(instrument, position) == set(adjustment.played)
+
+
+def test_with_adjustments_unchanged_chords_played_as_written() -> None:
+    """Chords without an adjustment are played exactly as written in the piece."""
+    piece = MusicPiece.from_midi(SAMPLE1)
+    instrument = Guitar()
+    result = neck_arrangement_with_adjustments(piece, instrument)
+    adjusted = {a.index for a in result.adjustments}
+    unchanged = [i for i in range(len(piece.timed_chords)) if i not in adjusted]
+    assert unchanged
+    for i in unchanged:
+        assert _played_pitches(instrument, result.positions[i]) == set(piece.timed_chords[i].chord)
+
+
+def test_with_adjustments_empty_piece_raises_value_error() -> None:
+    """An empty piece is a ValueError saying there are no notes."""
+    with raises(ValueError, match="(?i)no notes"):
+        neck_arrangement_with_adjustments(MusicPiece(), Guitar())
+
+
+def test_with_adjustments_does_not_modify_the_input_piece() -> None:
+    """Reducing chords works on a copy: the caller's piece keeps its original chords."""
+    piece = MusicPiece.from_midi(SAMPLE1)
+    before = [list(tc.chord) for tc in piece.timed_chords]
+    neck_arrangement_with_adjustments(piece, Guitar())
+    assert [list(tc.chord) for tc in piece.timed_chords] == before
+
+
+def test_neck_arrangement_result_is_immutable() -> None:
+    """The result object is a frozen dataclass."""
+    piece = MusicPiece.from_midi(SAMPLE4)
+    result = neck_arrangement_with_adjustments(piece, Guitar())
+    with raises(AttributeError):
+        result.positions = []  # type: ignore[misc]
+    with raises(AttributeError):
+        result.adjustments = []  # type: ignore[misc]
