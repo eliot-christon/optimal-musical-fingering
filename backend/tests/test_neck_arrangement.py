@@ -6,10 +6,15 @@ import hashlib
 from pathlib import Path
 
 import pretty_midi
+import pytest
 from pytest import mark, raises
 
 from backend.src.api.midi2optimal_positions import midi2optimal_positions
-from backend.src.instruments.neck_instrument import Guitar, Mandolin
+from backend.src.instruments.neck_instrument import Guitar, Mandolin, NeckInstrument
+from backend.src.music_piece.arrangement.build_position_graph import (
+    PositionGraph,
+    build_position_graph,
+)
 from backend.src.music_piece.arrangement.neck_arrangement import neck_arrangement
 from backend.src.music_piece.music_piece import MusicPiece
 from backend.src.music_piece.timed_chord import TimedChord
@@ -116,6 +121,33 @@ def test_neck_arrangement_empty_piece_raises_value_error() -> None:
     """An empty piece is a ValueError saying there are no notes, not an IndexError."""
     with raises(ValueError, match="(?i)no notes"):
         neck_arrangement(music_piece=MusicPiece(), instrument=Guitar())
+
+
+def test_neck_arrangement_unreachable_terminal_raises_value_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """If no edge reaches the terminal node, neck_arrangement raises 'No valid arrangement'."""
+    piece = MusicPiece()
+    piece.add_timed_chord(TimedChord(chord=(48, 52, 55), start_time=0.0, duration=1.0))
+    piece.add_timed_chord(TimedChord(chord=(55, 59), start_time=1.0, duration=1.0))
+
+    def build_without_terminal_edges(
+        music_piece: MusicPiece, instrument: NeckInstrument
+    ) -> PositionGraph:
+        position_graph = build_position_graph(music_piece, instrument)
+        for node in position_graph.graph.nodes.values():
+            node.edges = [
+                edge for edge in node.edges if edge.to_node.id != position_graph.terminal_node_id
+            ]
+        return position_graph
+
+    # The failure mode cannot be produced by a real piece (T05 territory), so the graph is patched.
+    monkeypatch.setattr(
+        "backend.src.music_piece.arrangement.neck_arrangement.build_position_graph",
+        build_without_terminal_edges,
+    )
+    with raises(ValueError, match="No valid arrangement"):
+        neck_arrangement(piece, Guitar())
 
 
 def test_midi2optimal_positions_no_notes_file(tmp_path: Path) -> None:
