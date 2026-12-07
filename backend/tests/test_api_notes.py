@@ -160,3 +160,10 @@ def test_all_pos_malformed_note(client: TestClient) -> None:
     """Pins current behaviour expected to change in api-error-handling (uncaught, 500)."""
     response = client.post("/getAllPosFromNotes", json=_payload(["X4"]))
     assert response.status_code == 500
+
+
+def test_instrument_details_mandolin_has_four_courses(client: TestClient) -> None:
+    """Mandolin is exposed as 4 strings, one per course, highest first."""
+    response = client.get("/getInstrumentDetails", params={"instrument_name": "Mandolin"})
+    assert response.status_code == 200
+    assert response.json()["strings"] == ["E5", "A4", "D4", "G3"]

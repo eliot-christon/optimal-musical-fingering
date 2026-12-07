@@ -438,15 +438,20 @@ class Bass(NeckInstrument):
 
 
 class Mandolin(NeckInstrument):
-    """Class representing a mandolin instrument"""
+    """Class representing a mandolin instrument.
+
+    A mandolin has 8 strings grouped in 4 pairs (courses) tuned in unison. Both strings of a
+    course are always fretted and plucked together, so each course is modelled as a single
+    string: string 1 is the E5 course, string 4 the G3 course.
+    """
 
     def __init__(self) -> None:
-        """Initializes a mandolin instrument with 18 frets and standard tuning."""
+        """Initializes a mandolin with 18 frets and standard tuning (G3 D4 A4 E5)."""
         super().__init__(
             "mandolin",
             "Basic mandolin",
             number_of_frets=18,
-            open_strings=["E5", "E5", "A4", "A4", "D4", "D4", "G4", "G4"],
+            open_strings=["E5", "A4", "D4", "G3"],
         )
 
 

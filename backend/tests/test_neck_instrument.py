@@ -17,6 +17,7 @@ from backend.src.instruments.neck_instrument import (
     Ukulele,
 )
 from backend.src.positions.neck_position import NeckPosition
+from backend.src.utils.note2num import note2num
 
 
 def test_neck_instrument_default_initialization() -> None:
@@ -320,3 +321,99 @@ def test_transition_cost_with_all_open_shapes_unchanged(
 ) -> None:
     """Transitions involving an all-open shape keep their pre-T02 cost."""
     assert guitar.transition_cost(from_shape, to_shape) == pytest.approx(expected_cost)
+
+
+# Mandolin: 4 courses, one string index per course (epic mandolin-profile, T01).
+mandolin = Mandolin()
+MANDOLIN_OPEN_STRINGS = ["E5", "A4", "D4", "G3"]
+G3_D4_B4 = [55, 62, 71]
+D4_A4 = [62, 69]
+MANDOLIN_OPEN_CHORD = [55, 62, 69, 76]
+MANDOLIN_FIVE_NOTES = [55, 62, 69, 76, 83]
+
+
+def valid_mandolin_positions(notes: list[int]) -> list[NeckPosition]:
+    """Returns the valid mandolin positions generated for the given MIDI notes."""
+    return [p for p in mandolin.possible_positions(notes) if mandolin.is_valid_position(p)]
+
+
+def test_mandolin_tuning_and_order() -> None:
+    """Mandolin has 4 strings, one per course, ordered high to low, with 18 frets."""
+    detail = mandolin.detail()
+    assert detail["strings"] == MANDOLIN_OPEN_STRINGS
+    assert detail["frets"] == 18
+
+
+def test_mandolin_range_is_g3_to_a_sharp_6() -> None:
+    """Mandolin range spans G3 (55) to A#6 (94)."""
+    assert mandolin.range == (55, 94)
+
+
+def test_mandolin_one_placement_per_course() -> None:
+    """A4 has exactly one placement on each of the three lowest courses."""
+    assert mandolin.possible_places_one_note(note2num("A4")) == [(2, 0), (3, 7), (4, 14)]
+
+
+def test_mandolin_g3_reachable_open() -> None:
+    """G3 is reachable on the open lowest course."""
+    assert (4, 0) in mandolin.possible_places_one_note(note2num("G3"))
+
+
+def test_mandolin_c_sharp_4_reachable() -> None:
+    """C#4 (between G3 and D4) has at least one placement."""
+    assert mandolin.possible_places_one_note(note2num("C#4"))
+
+
+def test_mandolin_below_g3_unplayable() -> None:
+    """F#3 is below the lowest open string and has no placement."""
+    assert not mandolin.possible_places_one_note(note2num("F#3"))
+
+
+def test_mandolin_single_note_has_one_open_position() -> None:
+    """Among the valid positions for A4, exactly one is fully open."""
+    positions = valid_mandolin_positions([note2num("A4")])
+    open_positions = [p for p in positions if all(fret == 0 for fret in p.frets)]
+    assert len(open_positions) == 1
+
+
+def test_mandolin_no_two_notes_on_one_course() -> None:
+    """Every valid position of D4 + A4 uses distinct strings, all within 1..4."""
+    positions = valid_mandolin_positions(D4_A4)
+    assert positions
+    for position in positions:
+        assert len(set(position.strings)) == len(position.strings), position
+        assert all(1 <= string <= 4 for string in position.strings), position
+
+
+def test_mandolin_no_duplicate_fingerings() -> None:
+    """G3 D4 B4 has valid positions that sound the notes and never repeat a fingering."""
+    positions = valid_mandolin_positions(G3_D4_B4)
+    assert positions
+    seen = set()
+    for position in positions:
+        notes = mandolin.get_notes(position)
+        sounded = [note2num(note) for note in notes if note is not None]
+        assert len(sounded) == len(notes), position
+        assert sorted(sounded) == sorted(G3_D4_B4), position
+        ordered = position.sort_by_string()
+        key = (tuple(ordered.strings), tuple(ordered.frets), tuple(ordered.fingers))
+        assert key not in seen, f"duplicate fingering: {position!r}"
+        seen.add(key)
+
+
+def test_mandolin_four_note_open_chord_playable() -> None:
+    """G3 D4 A4 E5 can be played all open on strings 1 to 4."""
+    positions = valid_mandolin_positions(MANDOLIN_OPEN_CHORD)
+    assert any(set(p.strings) == {1, 2, 3, 4} and all(f == 0 for f in p.frets) for p in positions)
+
+
+def test_mandolin_five_note_chord_unplayable() -> None:
+    """A mandolin has 4 courses, so a 5-note chord has no valid position."""
+    assert valid_mandolin_positions(MANDOLIN_FIVE_NOTES) == []
+
+
+def test_mandolin_string_beyond_fourth_rejected() -> None:
+    """A placement on string 5 is invalid on the 4-string mandolin."""
+    assert not mandolin.is_valid_position(
+        NeckPosition.from_strings_frets(strings=[5], frets=[0], fingers=[0])
+    )
