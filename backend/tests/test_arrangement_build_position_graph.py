@@ -85,3 +85,13 @@ def test_dijkstra_on_position_graph() -> None:
         time_index_coef * 402130212021 + 2,
         terminal_node_id,
     ]
+
+
+def test_build_position_graph_has_no_negative_node_cost() -> None:
+    """A piece with the all-open chord G-B-E gives a graph with no negative node cost."""
+    piece = MusicPiece()
+    piece.add_timed_chord(TimedChord(chord=(55, 59, 64), start_time=0.0, duration=1.0))
+    position_graph = build_position_graph(piece, Guitar())
+    assert len(position_graph.graph.nodes) > 0
+    for node_id, node in position_graph.graph.nodes.items():
+        assert node.cost >= 0, f"node {node_id} has cost {node.cost}"
